@@ -121,7 +121,7 @@ endforeach()
 ## filters checks based on file extensions.
 ##------------------------------------------------------------------------------
 
-macro(blt_add_code_checks)
+function(blt_add_code_checks)
 
     set(options )
     set(singleValueArgs PREFIX ASTYLE_CFG_FILE CLANGFORMAT_CFG_FILE UNCRUSTIFY_CFG_FILE YAPF_CFG_FILE CMAKEFORMAT_CFG_FILE)
@@ -328,7 +328,7 @@ macro(blt_add_code_checks)
         endif()
     endif()
 
-endmacro(blt_add_code_checks)
+endfunction(blt_add_code_checks)
 
 ##-----------------------------------------------------------------------------
 ## blt_add_clang_query_target( NAME                <Created Target Name>
@@ -341,7 +341,7 @@ endmacro(blt_add_code_checks)
 ##
 ## Creates a new target with the given NAME for running clang_query over the given SRC_FILES
 ##-----------------------------------------------------------------------------
-macro(blt_add_clang_query_target)
+function(blt_add_clang_query_target)
     if(CLANGQUERY_FOUND)
 
         ## parse the arguments to the macro
@@ -384,8 +384,14 @@ macro(blt_add_clang_query_target)
         endif()
 
         set(interactive_target_name interactive_${arg_NAME})
+        find_package(Python3 COMPONENTS Interpreter QUIET)
+        if(NOT Python3_Interpreter_FOUND)
+            message(FATAL_ERROR "blt_add_clang_query_target requires a Python 3 interpreter. "
+                                "Set Python3_EXECUTABLE to its location.")
+        endif()
+
         set(CLANG_QUERY_HELPER_SCRIPT ${BLT_ROOT_DIR}/cmake/clang-query-wrapper.py)
-        set(CLANG_QUERY_HELPER_COMMAND python ${CLANG_QUERY_HELPER_SCRIPT} --clang-query ${CLANGQUERY_EXECUTABLE} --checker-directories ${_checker_directories} --compilation-database-path ${CMAKE_BINARY_DIR})
+        set(CLANG_QUERY_HELPER_COMMAND ${Python3_EXECUTABLE} ${CLANG_QUERY_HELPER_SCRIPT} --clang-query ${CLANGQUERY_EXECUTABLE} --checker-directories ${_checker_directories} --compilation-database-path ${CMAKE_BINARY_DIR})
 
         if(arg_DIE_ON_MATCH)
             set(CLANG_QUERY_HELPER_COMMAND ${CLANG_QUERY_HELPER_COMMAND} --die-on-match)
@@ -419,7 +425,7 @@ macro(blt_add_clang_query_target)
         set_property(TARGET ${arg_NAME} PROPERTY EXCLUDE_FROM_ALL TRUE)
         set_property(TARGET ${arg_NAME} PROPERTY EXCLUDE_FROM_DEFAULT_BUILD TRUE)
     endif()
-endmacro(blt_add_clang_query_target)
+endfunction(blt_add_clang_query_target)
 
 ##-----------------------------------------------------------------------------
 ## blt_add_clang_tidy_target( NAME              <Created Target Name>
@@ -434,7 +440,7 @@ endmacro(blt_add_clang_query_target)
 ## Note: The FIX option requires the CLANGAPPLYREPLACEMENTS_EXECUTABLE CMake variable
 ## to be defined and to point to the `clang-apply-replacements` executable.
 ##-----------------------------------------------------------------------------
-macro(blt_add_clang_tidy_target)
+function(blt_add_clang_tidy_target)
     if(CLANGTIDY_FOUND)
 
         ## parse the arguments to the macro
@@ -491,7 +497,7 @@ macro(blt_add_clang_tidy_target)
         set_property(TARGET ${arg_NAME} PROPERTY EXCLUDE_FROM_ALL TRUE)
         set_property(TARGET ${arg_NAME} PROPERTY EXCLUDE_FROM_DEFAULT_BUILD TRUE)
     endif()
-endmacro(blt_add_clang_tidy_target)
+endfunction(blt_add_clang_tidy_target)
 
 
 ##-----------------------------------------------------------------------------
@@ -504,7 +510,7 @@ endmacro(blt_add_clang_tidy_target)
 ##
 ## Creates a new target with the given NAME for running cppcheck over the given SRC_FILES
 ##-----------------------------------------------------------------------------
-macro(blt_add_cppcheck_target)
+function(blt_add_cppcheck_target)
 
     ## parse the arguments to the macro
     set(options)
@@ -540,7 +546,7 @@ macro(blt_add_cppcheck_target)
     # Code check targets should only be run on demand
     set_property(TARGET ${arg_NAME} PROPERTY EXCLUDE_FROM_ALL TRUE)
     set_property(TARGET ${arg_NAME} PROPERTY EXCLUDE_FROM_DEFAULT_BUILD TRUE)
-endmacro(blt_add_cppcheck_target)
+endfunction(blt_add_cppcheck_target)
 
 
 ##------------------------------------------------------------------------------
@@ -555,7 +561,7 @@ endmacro(blt_add_cppcheck_target)
 ##
 ## Creates a new target with the given NAME for running astyle over the given SRC_FILES.
 ##------------------------------------------------------------------------------
-macro(blt_add_astyle_target)
+function(blt_add_astyle_target)
 
     ## parse the arguments to the macro
     set(options)
@@ -653,7 +659,7 @@ macro(blt_add_astyle_target)
         set_property(TARGET ${arg_NAME} PROPERTY EXCLUDE_FROM_ALL TRUE)
         set_property(TARGET ${arg_NAME} PROPERTY EXCLUDE_FROM_DEFAULT_BUILD TRUE)
     endif()
-endmacro(blt_add_astyle_target)
+endfunction(blt_add_astyle_target)
 
 ##------------------------------------------------------------------------------
 ## blt_add_clangformat_target( NAME              <Created Target Name>
@@ -667,7 +673,7 @@ endmacro(blt_add_astyle_target)
 ##
 ## Creates a new target with the given NAME for running ClangFormat over the given SRC_FILES.
 ##------------------------------------------------------------------------------
-macro(blt_add_clangformat_target)
+function(blt_add_clangformat_target)
 
     ## parse the arguments to the macro
     set(options)
@@ -754,7 +760,7 @@ macro(blt_add_clangformat_target)
         set_property(TARGET ${arg_NAME} PROPERTY EXCLUDE_FROM_ALL TRUE)
         set_property(TARGET ${arg_NAME} PROPERTY EXCLUDE_FROM_DEFAULT_BUILD TRUE)
     endif()
-endmacro(blt_add_clangformat_target)
+endfunction(blt_add_clangformat_target)
 
 ##------------------------------------------------------------------------------
 ## blt_add_uncrustify_target( NAME              <Created Target Name>
@@ -768,7 +774,7 @@ endmacro(blt_add_clangformat_target)
 ##
 ## Creates a new target with the given NAME for running uncrustify over the given SRC_FILES.
 ##------------------------------------------------------------------------------
-macro(blt_add_uncrustify_target)
+function(blt_add_uncrustify_target)
     
     ## parse the arguments to the macro
     set(options)
@@ -857,7 +863,7 @@ macro(blt_add_uncrustify_target)
         set_property(TARGET ${arg_NAME} PROPERTY EXCLUDE_FROM_DEFAULT_BUILD TRUE)
     endif()
 
-endmacro(blt_add_uncrustify_target)
+endfunction(blt_add_uncrustify_target)
 
 
 ##------------------------------------------------------------------------------
@@ -872,7 +878,7 @@ endmacro(blt_add_uncrustify_target)
 ##
 ## Creates a new target with the given NAME for running yapf over the given SRC_FILES.
 ##------------------------------------------------------------------------------
-macro(blt_add_yapf_target)
+function(blt_add_yapf_target)
 
     ## parse the arguments to the macro
     set(options)
@@ -953,7 +959,7 @@ macro(blt_add_yapf_target)
         set_property(TARGET ${arg_NAME} PROPERTY EXCLUDE_FROM_ALL TRUE)
         set_property(TARGET ${arg_NAME} PROPERTY EXCLUDE_FROM_DEFAULT_BUILD TRUE)
     endif()
-endmacro(blt_add_yapf_target)
+endfunction(blt_add_yapf_target)
 
 
 ##------------------------------------------------------------------------------
@@ -968,7 +974,7 @@ endmacro(blt_add_yapf_target)
 ##
 ## Creates a new target with the given NAME for running cmake-format over the given SRC_FILES.
 ##------------------------------------------------------------------------------
-macro(blt_add_cmakeformat_target)
+function(blt_add_cmakeformat_target)
 
     ## parse the arguments to the macro
     set(options)
@@ -1049,4 +1055,4 @@ macro(blt_add_cmakeformat_target)
         set_property(TARGET ${arg_NAME} PROPERTY EXCLUDE_FROM_ALL TRUE)
         set_property(TARGET ${arg_NAME} PROPERTY EXCLUDE_FROM_DEFAULT_BUILD TRUE)
     endif()
-endmacro(blt_add_cmakeformat_target)
+endfunction(blt_add_cmakeformat_target)

@@ -195,13 +195,22 @@ if(ENABLE_BENCHMARKS)
 
         target_compile_options(benchmark PRIVATE -Wno-undef)
 
-        list(APPEND _blt_tpl_targets gbenchmark)
+        list(APPEND _blt_tpl_targets benchmark)
     endif()
 
     # This sets up a target to run the benchmarks
+    get_property(_blt_is_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+    if(_blt_is_multi_config)
+        set(_blt_benchmark_ctest_config "$<CONFIG>")
+    else()
+        set(_blt_benchmark_ctest_config "Benchmark")
+    endif()
     add_custom_target(${BLT_RUN_BENCHMARKS_TARGET_NAME}
-                      COMMAND ctest -C Benchmark -L Benchmark -VV
+                      COMMAND ${CMAKE_COMMAND} -E env BLT_RUN_BENCHMARKS=1
+                              ${CMAKE_CTEST_COMMAND} -C ${_blt_benchmark_ctest_config} -L Benchmark -VV
                       WORKING_DIRECTORY ${PROJECT_BINARY_DIR})
+    unset(_blt_benchmark_ctest_config)
+    unset(_blt_is_multi_config)
 endif()
 
 # Restore user set install variables

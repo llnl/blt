@@ -34,7 +34,7 @@ endfunction()
 ## <UPPERCASE_NAME>_FOUND
 ## <UPPERCASE_NAME>_EXECUTABLE
 ##-----------------------------------------------------------------------------
-macro(blt_find_executable)
+function(blt_find_executable)
 
     set(options)
     set(singleValueArgs NAME)
@@ -75,14 +75,16 @@ macro(blt_find_executable)
                                           "Failed to locate ${arg_NAME} executable"
                                           ${_ucname}_EXECUTABLE)
     endif()
-endmacro(blt_find_executable)
+
+    _blt_return_outputs(${arg_NAME}_FOUND ${_ucname}_FOUND)
+endfunction(blt_find_executable)
 
 
 ##------------------------------------------------------------------------------
 ## blt_expand_depends( DEPENDS_ON [dep1 ...]
 ##                     RESULT [variable] )
 ##------------------------------------------------------------------------------
-macro(blt_expand_depends)
+function(blt_expand_depends)
     set(options)
     set(singleValueArgs RESULT)
     set(multiValueArgs DEPENDS_ON)
@@ -116,7 +118,9 @@ macro(blt_expand_depends)
 
     # Write the output to the requested variable
     set(${arg_RESULT} ${_expanded_DEPENDS_ON})
-endmacro()
+
+    _blt_return_outputs(${arg_RESULT})
+endfunction(blt_expand_depends)
 
 
 ##------------------------------------------------------------------------------
@@ -124,7 +128,7 @@ endmacro()
 ##                   DEPENDS_ON [dep1 ...]
 ##                   OBJECT     [TRUE | FALSE])
 ##------------------------------------------------------------------------------
-macro(blt_setup_target)
+function(blt_setup_target)
 
     set(options)
     set(singleValueArgs NAME OBJECT)
@@ -228,43 +232,9 @@ macro(blt_setup_target)
             blt_add_target_link_flags(TO ${arg_NAME}
                                       FLAGS ${_BLT_${uppercase_dependency}_LINK_FLAGS} )
         endif()
-
-        if(TARGET ${dependency})
-            # If it's an interface library CMake doesn't even allow us to query the property
-            get_target_property(_dep_type ${dependency} TYPE)
-            if(NOT "${_dep_type}" STREQUAL "INTERFACE_LIBRARY")
-                # Propagate the overridden linker language, if applicable
-                get_target_property(_blt_link_lang ${dependency} INTERFACE_BLT_LINKER_LANGUAGE_OVERRIDE)
-                # TODO: Do we need to worry about overwriting?  Should only ever be HIP or CUDA
-                if(_blt_link_lang)
-                    set_target_properties(${arg_NAME} PROPERTIES INTERFACE_BLT_LINKER_LANGUAGE_OVERRIDE ${_blt_link_lang})
-                endif()
-            endif()
-
-            # Check if a separate device link is needed
-            if(ENABLE_CUDA AND "${_dep_type}" STREQUAL "OBJECT_LIBRARY")
-                get_target_property(_device_link ${dependency} CUDA_RESOLVE_DEVICE_SYMBOLS)
-                if(_device_link AND CUDA_LINK_WITH_NVCC)
-                    set(_dlink_obj "${dependency}_device_link${CMAKE_CUDA_OUTPUT_EXTENSION}")
-                    # Make sure a target wasn't already added
-                    get_source_file_property(_generated ${_dlink_obj} GENERATED)
-                    if(NOT _generated)
-                        # Convert string to list as it will be expanded
-                        string(REPLACE " " ";" _cuda_flags ${CMAKE_CUDA_FLAGS})
-                        add_custom_command(
-                            OUTPUT ${_dlink_obj}
-                            COMMAND ${CMAKE_CUDA_COMPILER} --device-link ${_cuda_flags} $<TARGET_OBJECTS:${dependency}> -o ${_dlink_obj}
-                            DEPENDS $<TARGET_OBJECTS:${dependency}>
-                            COMMAND_EXPAND_LISTS
-                        )
-                    endif()
-                    target_sources(${arg_NAME} PRIVATE ${_dlink_obj})
-                endif()
-            endif()
-        endif()
     endforeach()
 
-endmacro(blt_setup_target)
+endfunction(blt_setup_target)
 
 
 ##------------------------------------------------------------------------------
@@ -273,7 +243,7 @@ endmacro(blt_setup_target)
 ##                       DEPENDS_ON <list of dependencies>
 ##                       LIBRARY_TYPE <STATIC, SHARED, OBJECT, or blank for executables>)
 ##------------------------------------------------------------------------------
-macro(blt_setup_cuda_target)
+function(blt_setup_cuda_target)
 
     set(options)
     set(singleValueArgs NAME LIBRARY_TYPE)
@@ -292,29 +262,12 @@ macro(blt_setup_cuda_target)
         message( FATAL_ERROR "Must provide SOURCES to the 'blt_setup_cuda_target' macro")
     endif()
 
-    # Determine if cuda or cuda_runtime are in DEPENDS_ON
     list(FIND arg_DEPENDS_ON "cuda" _cuda_index)
     list(FIND arg_DEPENDS_ON "blt::cuda" _cuda_index2)
     set(_depends_on_cuda FALSE)
     if(${_cuda_index} GREATER -1 OR ${_cuda_index2} GREATER -1)
         set(_depends_on_cuda TRUE)
     endif()
-    list(FIND arg_DEPENDS_ON "cuda_runtime" _cuda_runtime_index)
-    list(FIND arg_DEPENDS_ON "blt::cuda_runtime" _cuda_runtime_index2)
-    set(_depends_on_cuda_runtime FALSE)
-    if(${_cuda_runtime_index} GREATER -1 OR ${_cuda_runtime_index2} GREATER -1)
-        set(_depends_on_cuda_runtime TRUE)
-    endif()
-
-    if (${_depends_on_cuda_runtime} OR ${_depends_on_cuda})
-        if (CUDA_LINK_WITH_NVCC)
-            set_target_properties( ${arg_NAME} PROPERTIES LINKER_LANGUAGE CUDA)
-            # This will be propagated up to executable targets that depend on this
-            # library, which will need the HIP linker
-            set_target_properties( ${arg_NAME} PROPERTIES INTERFACE_BLT_LINKER_LANGUAGE_OVERRIDE CUDA)
-        endif()
-    endif()
-
     if (${_depends_on_cuda})
         # if cuda is in depends_on, flag each file's language as CUDA
         # instead of leaving it up to CMake to decide
@@ -325,33 +278,20 @@ macro(blt_setup_cuda_target)
                                           C_LIST       _cuda_sources
                                           Fortran_LIST _non_cuda_sources)
 
-        set_source_files_properties( ${_cuda_sources} PROPERTIES
-                                     LANGUAGE CUDA)
-
-        if (DEFINED arg_LIBRARY_TYPE)
-            if (${arg_LIBRARY_TYPE} STREQUAL "static")
-                set_target_properties( ${arg_NAME} PROPERTIES
-                                       CMAKE_CUDA_CREATE_STATIC_LIBRARY ON)
-            else()
-                set_target_properties( ${arg_NAME} PROPERTIES
-                                       CMAKE_CUDA_CREATE_STATIC_LIBRARY OFF)
-            endif()
+        if (_cuda_sources)
+            set_source_files_properties( ${_cuda_sources} PROPERTIES
+                                         LANGUAGE CUDA)
         endif()
 
-        # Replicate the behavior of CMAKE_CUDA_RESOLVE_DEVICE_SYMBOLS
-        if(${CMAKE_VERSION} VERSION_LESS "3.16.0" AND CMAKE_CUDA_RESOLVE_DEVICE_SYMBOLS)
-            set_target_properties( ${arg_NAME} PROPERTIES
-                                   CUDA_RESOLVE_DEVICE_SYMBOLS ON)
-        endif()
     endif()
-endmacro(blt_setup_cuda_target)
+endfunction(blt_setup_cuda_target)
 
 ##------------------------------------------------------------------------------
 ## blt_setup_hip_target(NAME <name of target>
 ##                       SOURCES <list of sources>
 ##                       DEPENDS_ON <list of dependencies>
 ##------------------------------------------------------------------------------
-macro(blt_setup_hip_target)
+function(blt_setup_hip_target)
 
     set(options)
     set(singleValueArgs NAME)
@@ -389,7 +329,7 @@ macro(blt_setup_hip_target)
         set_source_files_properties( ${_hip_sources} PROPERTIES LANGUAGE HIP)
 
     endif()
-endmacro(blt_setup_hip_target)
+endfunction(blt_setup_hip_target)
 
 
 ##-----------------------------------------------------------------------------
@@ -402,7 +342,7 @@ endmacro(blt_setup_hip_target)
 ## a string and ending with any one of the extensions in EXTENSIONS.
 ## This also lower cases all extensions because we do not care about file casing.
 ## -----------------------------------------------------------------------------
-macro(blt_make_file_ext_regex)
+function(blt_make_file_ext_regex)
 
     set(options)
     set(singleValueArgs OUTPUT_REGEX)
@@ -431,7 +371,8 @@ macro(blt_make_file_ext_regex)
     # file extensions at the end of the string
     set(${arg_OUTPUT_REGEX} "^.*(${${arg_OUTPUT_REGEX}})$")
 
-endmacro(blt_make_file_ext_regex)
+    _blt_return_outputs(${arg_OUTPUT_REGEX})
+endfunction(blt_make_file_ext_regex)
 
 
 ##------------------------------------------------------------------------------
@@ -450,7 +391,7 @@ endmacro(blt_make_file_ext_regex)
 ## that are not object libraries (of the form
 ## "$<TARGET_OBJECTS:nameofobjectlibrary>") will throw fatal errors.
 ## ------------------------------------------------------------------------------
-macro(blt_split_source_list_by_language)
+function(blt_split_source_list_by_language)
 
     set(options)
     set(singleValueArgs C_LIST CXX_LIST Fortran_LIST Python_LIST CMAKE_LIST)
@@ -530,7 +471,8 @@ macro(blt_split_source_list_by_language)
 
     endforeach()
 
-endmacro(blt_split_source_list_by_language)
+    _blt_return_outputs(${arg_C_LIST} ${arg_CXX_LIST} ${arg_Fortran_LIST} ${arg_Python_LIST} ${arg_CMAKE_LIST})
+endfunction(blt_split_source_list_by_language)
 
 
 ##------------------------------------------------------------------------------
@@ -546,7 +488,7 @@ endmacro(blt_split_source_list_by_language)
 ##
 ## The filter is applied to the input list, which is modified in place.
 ##------------------------------------------------------------------------------
-macro(blt_filter_list)
+function(blt_filter_list)
 
     set(options )
     set(singleValueArgs TO REGEX OPERATION)
@@ -598,7 +540,9 @@ macro(blt_filter_list)
 
     unset(_exclude)
     unset(_resultList)
-endmacro(blt_filter_list)
+
+    _blt_return_outputs(${arg_TO})
+endfunction(blt_filter_list)
 
 
 ##------------------------------------------------------------------------------
@@ -607,7 +551,7 @@ endmacro(blt_filter_list)
 ## This macro removes duplicates in a small subset of target properties that are
 ## safe to do so.
 ##------------------------------------------------------------------------------
-macro(blt_clean_target)
+function(blt_clean_target)
 
     set(options )
     set(singleValueArgs TARGET)
@@ -632,7 +576,7 @@ macro(blt_clean_target)
         endif()
     endforeach()
 
-endmacro(blt_clean_target)
+endfunction(blt_clean_target)
 
 
 ##------------------------------------------------------------------------------
@@ -642,7 +586,7 @@ endmacro(blt_clean_target)
 ##
 ## Prints target properties of one target
 ##------------------------------------------------------------------------------
-macro(blt_print_target_properties_private)
+function(blt_print_target_properties_private)
 
     set(options)
     set(singleValuedArgs TARGET PROPERTY_NAME_REGEX PROPERTY_VALUE_REGEX)
@@ -679,7 +623,7 @@ macro(blt_print_target_properties_private)
         ## Solution adapted from https://stackoverflow.com/q/32183975
         ## Create list of cmake properties
         set(_property_list)
-        execute_process(COMMAND cmake --help-property-list OUTPUT_VARIABLE _property_list)
+        execute_process(COMMAND ${CMAKE_COMMAND} --help-property-list OUTPUT_VARIABLE _property_list)
         string(REGEX REPLACE ";" "\\\\;" _property_list "${_property_list}")
         string(REGEX REPLACE "\n" ";" _property_list "${_property_list}")
         blt_filter_list(TO _property_list REGEX "^LOCATION$|^LOCATION_|_LOCATION$" OPERATION "exclude")
@@ -694,8 +638,12 @@ macro(blt_print_target_properties_private)
         endif()
 
         ## Print all such properties that have been SET
+        string(TOUPPER "${CMAKE_BUILD_TYPE}" _build_type_upper)
         foreach (prop ${_property_list})
-            string(REPLACE "<CONFIG>" "${CMAKE_BUILD_TYPE}" prop ${prop})
+            if("${prop}" MATCHES "<CONFIG>" AND "${_build_type_upper}" STREQUAL "")
+                continue()
+            endif()
+            string(REPLACE "<CONFIG>" "${_build_type_upper}" prop ${prop})
             get_property(_propval TARGET ${arg_TARGET} PROPERTY ${prop} SET)
             if ("${_propval}" AND "${prop}" MATCHES "${arg_PROPERTY_NAME_REGEX}")
                 get_target_property(_propval ${arg_TARGET} ${prop})
@@ -706,6 +654,7 @@ macro(blt_print_target_properties_private)
         endforeach()
         unset(_property_list)
         unset(_propval)
+        unset(_build_type_upper)
     endif()
 
     ## Additionally, output variables generated via blt_register_target of the form "_BLT_<target>_*"
@@ -726,4 +675,49 @@ macro(blt_print_target_properties_private)
     unset(_target_upper)
     unset(_is_blt_registered_target)
     unset(_is_cmake_target)
-endmacro(blt_print_target_properties_private)
+endfunction(blt_print_target_properties_private)
+
+##------------------------------------------------------------------------------
+## blt_setup_build_acceleration(NAME               <target>
+##                              PRECOMPILE_HEADERS [header1 [header2 ...]]
+##                              REUSE_PCH_FROM     <target>
+##                              UNITY_BUILD        [ON|OFF])
+##------------------------------------------------------------------------------
+function(blt_setup_build_acceleration)
+    set(options)
+    set(singleValueArgs NAME REUSE_PCH_FROM UNITY_BUILD)
+    set(multiValueArgs PRECOMPILE_HEADERS)
+    cmake_parse_arguments(arg "${options}" "${singleValueArgs}"
+                              "${multiValueArgs}" ${ARGN})
+
+    if(NOT arg_PRECOMPILE_HEADERS AND NOT arg_REUSE_PCH_FROM AND NOT DEFINED arg_UNITY_BUILD)
+        return()
+    endif()
+
+    if(arg_PRECOMPILE_HEADERS AND arg_REUSE_PCH_FROM)
+        message(FATAL_ERROR "${arg_NAME}: PRECOMPILE_HEADERS and REUSE_PCH_FROM cannot both be given")
+    endif()
+
+    if(CMAKE_VERSION VERSION_LESS "3.16.0")
+        message(WARNING "${arg_NAME}: PRECOMPILE_HEADERS, REUSE_PCH_FROM and UNITY_BUILD require "
+                        "CMake 3.16 or newer and are ignored with CMake ${CMAKE_VERSION}")
+        return()
+    endif()
+
+    get_target_property(_type ${arg_NAME} TYPE)
+    if("${_type}" STREQUAL "INTERFACE_LIBRARY")
+        message(WARNING "${arg_NAME}: PRECOMPILE_HEADERS, REUSE_PCH_FROM and UNITY_BUILD "
+                        "do not apply to header-only libraries and are ignored")
+        return()
+    endif()
+
+    if(arg_PRECOMPILE_HEADERS)
+        target_precompile_headers(${arg_NAME} PRIVATE ${arg_PRECOMPILE_HEADERS})
+    elseif(arg_REUSE_PCH_FROM)
+        target_precompile_headers(${arg_NAME} REUSE_FROM ${arg_REUSE_PCH_FROM})
+    endif()
+
+    if(DEFINED arg_UNITY_BUILD)
+        set_target_properties(${arg_NAME} PROPERTIES UNITY_BUILD ${arg_UNITY_BUILD})
+    endif()
+endfunction(blt_setup_build_acceleration)

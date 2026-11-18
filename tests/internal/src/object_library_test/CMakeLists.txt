@@ -28,3 +28,14 @@ blt_add_executable( NAME       blt_test_object_libraries
                     DEPENDS_ON object)
 blt_add_test( NAME    blt_test_object_libraries
               COMMAND blt_test_object_libraries)
+
+foreach(_tpl openmp mpi)
+    string(TOUPPER ${_tpl} _TPL)
+    if(ENABLE_${_TPL})
+        blt_add_library( NAME       ${_tpl}_object
+                         SOURCES    tpl_object.cpp
+                         DEFINES    BLT_TEST_OBJECT_${_TPL}
+                         DEPENDS_ON blt::${_tpl}
+                         OBJECT     TRUE)
+    endif()
+endforeach()

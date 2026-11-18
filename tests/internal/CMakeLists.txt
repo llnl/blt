@@ -296,6 +296,14 @@ blt_print_variables( NAME_REGEX "LIB|LIBS|LIBRARY|LIBRARIES")
 # Test object libraries
 add_subdirectory(src/object_library_test)
 
+if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.16.0")
+    add_subdirectory(src/build_acceleration_test)
+endif()
+
+if(ENABLE_OPENMP AND NOT COMPILER_FAMILY_IS_MSVC)
+    add_subdirectory(src/openmp_link_order_test)
+endif()
+
 if(ENABLE_CLANGQUERY OR ENABLE_CLANGTIDY)
     add_subdirectory(src/static_analysis)
 endif()
@@ -342,6 +350,8 @@ if(CLANGFORMAT_FOUND)
     src/combine_static_library_test/Foo2.hpp
     src/combine_static_library_test/Foo3.cpp
     src/combine_static_library_test/Foo3.hpp
+    src/combine_static_library_test/Foo4.cpp
+    src/combine_static_library_test/blt_combine_static_libraries_dependent_smoke.cpp
     src/combine_static_library_test/blt_combine_static_libraries_shared_smoke.cpp
     src/combine_static_library_test/blt_combine_static_libraries_static_smoke.cpp
     src/combine_static_library_test/dummy.cpp
@@ -355,6 +365,10 @@ if(CLANGFORMAT_FOUND)
     src/object_library_test/main.cpp
     src/object_library_test/object.cpp
     src/object_library_test/object.hpp
+    src/object_library_test/tpl_object.cpp
+
+    src/openmp_link_order_test/openmp_link_order_smoke.cpp
+    src/openmp_link_order_test/openmp_static_user.cpp
 
     src/static_analysis/well_analyzed_source.cpp
     src/t_cuda_language_compile.cpp

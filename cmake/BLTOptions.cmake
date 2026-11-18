@@ -92,6 +92,8 @@ endif()
 #------------------------------------------------------------------------------
 option(ENABLE_ALL_WARNINGS         "Enables all compiler warnings on all build targets" ON)
 option(ENABLE_WARNINGS_AS_ERRORS   "Enables treating compiler warnings as errors on all build targets" OFF)
+set(BLT_COMPILER_LAUNCHER "" CACHE STRING
+    "Compiler launcher (e.g. ccache or sccache) used for all enabled languages unless CMAKE_<LANG>_COMPILER_LAUNCHER is already set")
 cmake_dependent_option(BLT_ENABLE_MSVC_STATIC_MD_TO_MT
                                    "When linking statically with MS Visual Studio, enables changing /MD to /MT"
                                    ON

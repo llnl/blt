@@ -115,16 +115,10 @@ endif()
 
 # Add lib directories if present since some CUDA installations don't
 set(_blt_cuda_lib_dir "")
-set(_blt_cuda_link_flags "")
 if(EXISTS "${CUDAToolkit_ROOT}/lib64")
     set(_blt_cuda_lib_dir "${CUDAToolkit_ROOT}/lib64")
 elseif(EXISTS "${CUDAToolkit_ROOT}/lib")
     set(_blt_cuda_lib_dir "${CUDAToolkit_ROOT}/lib")
-endif()
-
-if(_blt_cuda_lib_dir)
-    set(_blt_cuda_link_flags
-        "-L${_blt_cuda_lib_dir} -Xlinker -rpath -Xlinker ${_blt_cuda_lib_dir}")
 endif()
 
 # Use DEPENDS_ON to keep the CUDA::cudart imported library target in the link
@@ -136,13 +130,19 @@ endif()
 # as CUDA.
 blt_import_library(NAME          cuda_runtime
                    INCLUDES      ${CUDAToolkit_INCLUDE_DIRS}
-                   LINK_FLAGS    ${_blt_cuda_link_flags}
                    TREAT_INCLUDES_AS_SYSTEM ON
                    DEPENDS_ON    CUDA::cudart
                    EXPORTABLE    ${BLT_EXPORT_THIRDPARTY}
                    GLOBAL        ${_blt_cuda_is_global})
 
 add_library(blt::cuda_runtime ALIAS cuda_runtime)
+
+if(_blt_cuda_lib_dir)
+    target_link_directories(cuda_runtime INTERFACE "${_blt_cuda_lib_dir}")
+    if(NOT WIN32)
+        target_link_options(cuda_runtime INTERFACE "LINKER:-rpath,${_blt_cuda_lib_dir}")
+    endif()
+endif()
 
 # Depend on blt::cuda to use CUDA headers and libraries and to compile source
 # files with the CUDA compiler (nvcc) rather than their regular C/CXX compiler.
@@ -155,5 +155,4 @@ blt_import_library(NAME          cuda
 add_library(blt::cuda ALIAS cuda)
 
 unset(_blt_cuda_lib_dir)
-unset(_blt_cuda_link_flags)
 unset(_blt_cuda_is_global)
