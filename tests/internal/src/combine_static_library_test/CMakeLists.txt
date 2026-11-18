@@ -53,3 +53,14 @@ if(NOT WIN32)
               COMMAND blt_combine_static_libraries_shared_smoke
             )
 endif()
+
+# One source library depends on another, which CMake 3.24-3.29 reject with WHOLE_ARCHIVE
+blt_add_library( NAME Foo4 SOURCES Foo4.cpp DEPENDS_ON Foo1 SHARED FALSE )
+
+blt_combine_static_libraries( NAME FooDependent SOURCE_LIBS Foo4 Foo1 LIB_TYPE STATIC )
+
+blt_add_executable( NAME blt_combine_static_libraries_dependent_smoke
+                    SOURCES blt_combine_static_libraries_dependent_smoke.cpp
+                    DEPENDS_ON FooDependent )
+blt_add_test( NAME blt_combine_static_libraries_dependent_smoke
+              COMMAND blt_combine_static_libraries_dependent_smoke )

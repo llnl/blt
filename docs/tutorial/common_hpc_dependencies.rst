@@ -74,10 +74,19 @@ Test. ``test_2.cpp`` provides an example driver for MPI with GoogleTest.
    :end-before:  _blt_tutorial_calcpi_test2_main_end
    :language: cpp
 
+By default ``blt::mpi`` carries the settings of the ``MPI::MPI_C`` and ``MPI::MPI_CXX``
+targets created by CMake's ``FindMPI``. With Fortran enabled, the settings of
+``MPI::MPI_Fortran`` are added too, with its compile options applied to Fortran sources
+only. BLT copies these settings onto ``blt::mpi`` rather than linking the ``MPI::`` targets,
+so object libraries inherit them and an exported ``mpi`` target does not require consumers
+to call ``find_package(MPI)``.
+
 .. note::
   While we have tried to ensure that BLT chooses the correct setup information
   for MPI, there are several niche cases where the default behavior is
-  insufficient. We have provided several available override variables:
+  insufficient. We have provided several available override variables. Setting any of
+  them, or turning off ``ENABLE_FIND_MPI``, makes BLT build ``blt::mpi`` from the
+  given values instead of from CMake's ``MPI::`` targets:
   
   * ``BLT_MPI_COMPILE_FLAGS``
   * ``BLT_MPI_INCLUDES``
@@ -147,6 +156,13 @@ OpenMP
 To enable OpenMP, set ``ENABLE_OPENMP`` in your host-config file or before loading
 ``SetupBLT.cmake``.  Once OpenMP is enabled, simply add ``blt::openmp`` to your library
 executable's ``DEPENDS_ON`` list.
+
+``blt::openmp`` carries the settings of the ``OpenMP::OpenMP_<LANG>`` targets created by
+CMake's ``FindOpenMP``, copied the same way as for ``blt::mpi``. BLT
+adds the OpenMP flags for CUDA and HIP sources, which those targets do not cover. If
+``BLT_OPENMP_COMPILE_FLAGS`` or ``BLT_OPENMP_LINK_FLAGS`` is set, or the C++ and Fortran
+compilers use different OpenMP flags (for example clang with gfortran), BLT builds the
+flags itself so that each link uses the flags of its link language.
 
 Here is an example of how to add an OpenMP enabled executable:
 

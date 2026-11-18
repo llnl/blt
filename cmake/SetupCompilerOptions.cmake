@@ -122,7 +122,9 @@ message(STATUS "Adding optional BLT definitions and compiler flags")
 ####################################################
 # create relocatable static libs by default
 ####################################################
-set(CMAKE_POSITION_INDEPENDENT_CODE TRUE)
+if(NOT DEFINED CMAKE_POSITION_INDEPENDENT_CODE)
+    set(CMAKE_POSITION_INDEPENDENT_CODE TRUE)
+endif()
 
 ##############################################
 # Support extra definitions for all targets
@@ -166,67 +168,77 @@ endif()
 ###############################################################
 # Support extra flags based on CMake configuration type
 ###############################################################
-#
-# We guard this approach to avoid issues with CMake generators
-# that support multiple configurations, like Visual Studio.
-#
-###############################################################
-if(NOT CMAKE_CONFIGURATION_TYPES)
+set(_blt_cfg_types DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)
 
-    set(cfg_types DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)
+foreach(_blt_cfg_type IN LISTS _blt_cfg_types)
+    # flags for the C compiler
+    if(BLT_C_FLAGS_${_blt_cfg_type})
+        set(CMAKE_C_FLAGS_${_blt_cfg_type}
+            "${CMAKE_C_FLAGS_${_blt_cfg_type}} ${BLT_C_FLAGS_${_blt_cfg_type}}")
+        message(STATUS "Updated CMAKE_C_FLAGS_${_blt_cfg_type} to \"${CMAKE_C_FLAGS_${_blt_cfg_type}}\"")
+    endif()
 
-    foreach(cfg_type in ${cfg_types})
-        # flags for the C compiler
-        if(BLT_C_FLAGS_${cfg_type})
-            set(CMAKE_C_FLAGS_${cfg_type}
-                "${CMAKE_C_FLAGS_${cfg_type}} ${BLT_C_FLAGS_${cfg_type}}")
-            message(STATUS "Updated CMAKE_C_FLAGS_${cfg_type} to \"${CMAKE_C_FLAGS_${cfg_type}}\"")
-        endif()
+    # flags for the C++ compiler
+    if(BLT_CXX_FLAGS_${_blt_cfg_type})
+        set(CMAKE_CXX_FLAGS_${_blt_cfg_type}
+            "${CMAKE_CXX_FLAGS_${_blt_cfg_type}} ${BLT_CXX_FLAGS_${_blt_cfg_type}}")
+        message(STATUS "Updated CMAKE_CXX_FLAGS_${_blt_cfg_type} to \"${CMAKE_CXX_FLAGS_${_blt_cfg_type}}\"")
+    endif()
 
-        # flags for the C++ compiler
-        if(BLT_CXX_FLAGS_${cfg_type})
-            set(CMAKE_CXX_FLAGS_${cfg_type}
-                "${CMAKE_CXX_FLAGS_${cfg_type}} ${BLT_CXX_FLAGS_${cfg_type}}")
-            message(STATUS "Updated CMAKE_CXX_FLAGS_${cfg_type} to \"${CMAKE_CXX_FLAGS_${cfg_type}}\"")
-        endif()
+    # flags for the Fortran compiler
+    if(ENABLE_FORTRAN AND BLT_FORTRAN_FLAGS_${_blt_cfg_type})
+        set(CMAKE_Fortran_FLAGS_${_blt_cfg_type}
+            "${CMAKE_Fortran_FLAGS_${_blt_cfg_type}} ${BLT_FORTRAN_FLAGS_${_blt_cfg_type}}")
+        message(STATUS "Updated CMAKE_Fortran_FLAGS_${_blt_cfg_type} to \"${CMAKE_Fortran_FLAGS_${_blt_cfg_type}}\"")
+    endif()
+endforeach()
 
-        # flags for the Fortran compiler
-        if(ENABLE_FORTRAN AND BLT_FORTRAN_FLAGS_${cfg_type})
-            set(CMAKE_Fortran_FLAGS_${cfg_type}
-                "${CMAKE_Fortran_FLAGS_${cfg_type}} ${BLT_FORTRAN_FLAGS_${cfg_type}}")
-            message(STATUS "Updated CMAKE_Fortran_FLAGS_${cfg_type} to \"${CMAKE_Fortran_FLAGS_${cfg_type}}\"")
-        endif()
-
-    endforeach()
-
-endif()
+unset(_blt_cfg_types)
+unset(_blt_cfg_type)
 
 
 
 ################################
 # RPath Settings
 ################################
-# only apply rpath settings for builds using shared libs
-if(BUILD_SHARED_LIBS)
-    # use, i.e. don't skip the full RPATH for the build tree
-    set(CMAKE_SKIP_BUILD_RPATH  FALSE)
+# Not only for BUILD_SHARED_LIBS: static builds can still have SHARED libraries
+if(NOT DEFINED CMAKE_SKIP_BUILD_RPATH)
+    set(CMAKE_SKIP_BUILD_RPATH FALSE)
+endif()
 
-    # when building, don't use the install RPATH already
-    # (but later on when installing)
+if(NOT DEFINED CMAKE_BUILD_WITH_INSTALL_RPATH)
     set(CMAKE_BUILD_WITH_INSTALL_RPATH FALSE)
-    set(CMAKE_INSTALL_RPATH "${CMAKE_INSTALL_PREFIX}/lib")
-    set(CMAKE_INSTALL_NAME_DIR "${CMAKE_INSTALL_PREFIX}/lib")
+endif()
 
-    # add the automatically determined parts of the RPATH
-    # which point to directories outside the build tree to the install RPATH
+if(NOT DEFINED CMAKE_INSTALL_RPATH_USE_LINK_PATH)
     set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
+endif()
 
-    # the RPATH to be used when installing, but only if it's not a system directory
-    list(FIND CMAKE_PLATFORM_IMPLICIT_LINK_DIRECTORIES "${CMAKE_INSTALL_PREFIX}/lib" isSystemDir)
-    if("${isSystemDir}" STREQUAL "-1")
-        set(CMAKE_INSTALL_RPATH "${CMAKE_INSTALL_PREFIX}/lib")
+if(DEFINED CMAKE_INSTALL_LIBDIR)
+    set(_blt_install_libdir "${CMAKE_INSTALL_LIBDIR}")
+else()
+    set(_blt_install_libdir "lib")
+endif()
+set(_blt_install_full_libdir "${CMAKE_INSTALL_PREFIX}/${_blt_install_libdir}")
+
+if(NOT DEFINED CMAKE_INSTALL_RPATH)
+    set(CMAKE_INSTALL_RPATH)
+    if(APPLE)
+        list(APPEND CMAKE_INSTALL_RPATH "@loader_path/../${_blt_install_libdir}")
+    elseif(UNIX)
+        list(APPEND CMAKE_INSTALL_RPATH "$ORIGIN/../${_blt_install_libdir}")
+    endif()
+    if(NOT "${_blt_install_full_libdir}" IN_LIST CMAKE_PLATFORM_IMPLICIT_LINK_DIRECTORIES)
+        list(APPEND CMAKE_INSTALL_RPATH "${_blt_install_full_libdir}")
     endif()
 endif()
+
+if(NOT DEFINED CMAKE_INSTALL_NAME_DIR)
+    set(CMAKE_INSTALL_NAME_DIR "${_blt_install_full_libdir}")
+endif()
+
+unset(_blt_install_libdir)
+unset(_blt_install_full_libdir)
 
 
 ##################################################################
@@ -281,28 +293,32 @@ blt_append_custom_compiler_flag(
      )
 
 #
-# Modify flags to avoid static linking runtime issues on MS Windows.
-#
-# When building on Windows, you can link in the runtime library
-#   - statically (with /MT), or
-#   - dynamically (with /MD).
-# See https://docs.microsoft.com/en-us/cpp/build/reference/md-mt-ld-use-run-time-library?view=vs-2019.
-#
-# Mixing /MD with /MT can cause linking errors.  CMake specifies
-# /MD when generating project files for MSVC and provides no way to
-# change this.  This can be a problem with Google Test in particular,
-# which when building statically replaces all /MD with /MT.  HDF5, on
-# the other hand, sternly warns against the use of /MT, even when
-# built statically.
-#
-# See https://gitlab.kitware.com/cmake/community/wikis/FAQ#dynamic-replace.
-# Once we require CMake >= 3.15 we can address the issue differently, using
-# CMAKE_MSVC_RUNTIME_LIBRARY:
-# https://cmake.org/cmake/help/latest/variable/CMAKE_MSVC_RUNTIME_LIBRARY.html
+# Use one MSVC runtime (/MT or /MD) for static builds; mixing them fails to link.
+# With CMP0091 NEW, /MD is no longer in CMAKE_<LANG>_FLAGS*, so replacing it
+# does nothing and CMAKE_MSVC_RUNTIME_LIBRARY is used instead.
 #
 
 if ( COMPILER_FAMILY_IS_MSVC AND NOT BUILD_SHARED_LIBS )
-  if ( BLT_ENABLE_MSVC_STATIC_MD_TO_MT )
+  set(_blt_cmp0091 OLD)
+  if(POLICY CMP0091)
+    cmake_policy(GET CMP0091 _blt_cmp0091)
+  endif()
+  # CMP0091 only takes effect if it was NEW when the language was first enabled
+  # (e.g. a superbuild's project() with an older cmake_minimum_required)
+  foreach(_lang C CXX)
+    foreach(_build FLAGS FLAGS_DEBUG FLAGS_RELEASE FLAGS_MINSIZEREL FLAGS_RELWITHDEBINFO)
+      if("${CMAKE_${_lang}_${_build}}" MATCHES "[/-]MDd?( |$)")
+        set(_blt_cmp0091 OLD)
+      endif()
+    endforeach()
+  endforeach()
+
+  if ( "${_blt_cmp0091}" STREQUAL "NEW" )
+    if ( BLT_ENABLE_MSVC_STATIC_MD_TO_MT AND NOT DEFINED CMAKE_MSVC_RUNTIME_LIBRARY )
+      set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+      message(STATUS "Set CMAKE_MSVC_RUNTIME_LIBRARY to \"${CMAKE_MSVC_RUNTIME_LIBRARY}\"")
+    endif()
+  elseif ( BLT_ENABLE_MSVC_STATIC_MD_TO_MT )
     foreach(_lang C CXX)
       foreach(_build
               FLAGS FLAGS_DEBUG FLAGS_RELEASE
@@ -317,6 +333,7 @@ if ( COMPILER_FAMILY_IS_MSVC AND NOT BUILD_SHARED_LIBS )
     message(FATAL_ERROR
       "For static linking with MS Visual Studio using GTEST, you must set BLT_ENABLE_MSVC_STATIC_MD_TO_MT to ON in order to enable changing /MD to /MT.")
   endif()
+  unset(_blt_cmp0091)
 endif()
 
 set(langFlags "CMAKE_C_FLAGS" "CMAKE_CXX_FLAGS")

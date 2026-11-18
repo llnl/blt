@@ -57,6 +57,28 @@ if (NOT BLT_LOADED)
     ################################
     include(${BLT_ROOT_DIR}/cmake/BLTOptions.cmake)
 
+    if(BLT_COMPILER_LAUNCHER)
+        list(GET BLT_COMPILER_LAUNCHER 0 _blt_launcher_exe)
+        # NO_CACHE requires CMake 3.21, so clear the cache entry explicitly
+        unset(_blt_launcher_path CACHE)
+        find_program(_blt_launcher_path NAMES ${_blt_launcher_exe})
+        if(NOT _blt_launcher_path AND NOT EXISTS "${_blt_launcher_exe}")
+            message(FATAL_ERROR "BLT_COMPILER_LAUNCHER '${_blt_launcher_exe}' was not found")
+        endif()
+        foreach(_blt_lang C CXX CUDA HIP Fortran)
+            # Leave it unset if the environment sets it: CMake only reads that
+            # when the language is enabled and the variable is unset.
+            if(NOT DEFINED CMAKE_${_blt_lang}_COMPILER_LAUNCHER AND
+               NOT DEFINED ENV{CMAKE_${_blt_lang}_COMPILER_LAUNCHER})
+                set(CMAKE_${_blt_lang}_COMPILER_LAUNCHER ${BLT_COMPILER_LAUNCHER})
+            endif()
+        endforeach()
+        message(STATUS "BLT compiler launcher: ${BLT_COMPILER_LAUNCHER}")
+        unset(_blt_launcher_exe)
+        unset(_blt_launcher_path CACHE)
+        unset(_blt_lang)
+    endif()
+
     ################################
     # CMake Policies
     ################################
@@ -111,7 +133,11 @@ if (NOT BLT_LOADED)
     ################################
     # Enable cmake compilation database feature
     ################################
-    set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+    # CMake 3.17+ pre-creates an empty cache entry, so empty means "not set by the
+    # user". Older CMake pre-creates OFF, which is indistinguishable from a user's OFF.
+    if(CMAKE_VERSION VERSION_LESS "3.17.0" OR "${CMAKE_EXPORT_COMPILE_COMMANDS}" STREQUAL "")
+        set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+    endif()
 
     ################################
     # Macros

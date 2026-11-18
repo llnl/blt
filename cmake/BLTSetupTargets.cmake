@@ -70,7 +70,7 @@ endif()
 if (NOT ENABLE_FORTRAN)
   set(BLT_ENABLE_FORTRAN ${_fortran_already_enabled})
 else()
-  set(BLT_ENABLE_FORTRAN ENABLE_FORTRAN)
+  set(BLT_ENABLE_FORTRAN ${ENABLE_FORTRAN})
 endif()
 
 #------------------------------------
