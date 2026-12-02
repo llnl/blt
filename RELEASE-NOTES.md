@@ -21,6 +21,9 @@ The project release numbers follow [Semantic Versioning](http://semver.org/spec/
 
 ### Fixed
 - Fixed MPI Fortran compile options being incorrectly applied to C/C++ sources.
+- A project that does not use BLT can now enable CUDA before loading the BLT targets from an
+  installed config without setting `CMAKE_CUDA_HOST_COMPILER`. The error is only raised
+  for projects that use BLT.
 - Use `INTERFACE` scope for imported targets in `blt_patch_target` and `blt_determine_scope`.
 
 ### Removed
