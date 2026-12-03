@@ -577,7 +577,7 @@ macro(blt_setup_hip_early_rdc_target)
                         if(TARGET ${_iface} AND "${_iface}" MATCHES "${arg_SUFFIX}_rdc$")
                             list(APPEND _erdc_extra_input_targets ${_iface})
                         endif()
-    endforeach()
+                    endforeach()
                 endif()
             endif()
         endif()
@@ -602,7 +602,7 @@ macro(blt_setup_hip_early_rdc_target)
     message(STATUS "[BLT] Early RDC build dir='${_erdc_build_dir}' input='${_erdc_input}' output='${_erdc_output_obj}'")
 
     add_custom_command(
-        COMMAND ${CMAKE_COMMAND} -E env ROCM_PATH=${ROCM_PATH} ARCH_FLAGS="${_erdc_arch_flags}" bash ${BLT_ROOT_DIR}/scripts/erdc.sh ${_erdc_input} ${_erdc_extra_inputs} -t ${_erdc_build_dir}/tmp --keep-temp --verbose
+        COMMAND ${CMAKE_COMMAND} -E env ROCM_PATH=${ROCM_PATH} ARCH_FLAGS="${_erdc_arch_flags}" bash ${BLT_ROOT_DIR}/scripts/erdc.sh ${_erdc_input} ${_erdc_extra_inputs} -t ${_erdc_build_dir}/tmp --keep-temp --verbose -o ${_erdc_output_obj}
         OUTPUT ${_erdc_output_obj}
         DEPENDS ${_erdc_input_depends} ${_erdc_extra_input_targets}
         WORKING_DIRECTORY ${_erdc_build_dir}
