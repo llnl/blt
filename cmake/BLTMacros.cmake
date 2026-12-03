@@ -239,7 +239,6 @@ macro(blt_add_library)
         # - When EARLY_RDC is enabled, those same sources are used to generate <name><suffix>_erdc via erdc.sh
         set(_normal_sources ${arg_SOURCES})
         set(_rdc_sources)
-        set(_erdc_sources)
         set(_use_early_rdc FALSE)
         set(_use_rdc FALSE)
         if(BLT_ENABLE_HIP AND (DEFINED arg_EARLY_RDC AND arg_EARLY_RDC))
@@ -249,7 +248,9 @@ macro(blt_add_library)
             set(_use_rdc TRUE)
         endif()
         if(_use_rdc)
-          if("${arg_RDC_SOURCES}" STREQUAL "ALL")
+            if(NOT arg_RDC_SOURCES AND _use_early_rdc)
+                set(_rdc_sources ${arg_SOURCES})
+            elseif("${arg_RDC_SOURCES}" STREQUAL "ALL")
                 set(_rdc_sources ${arg_SOURCES})
             else()
                 set(_rdc_sources ${arg_RDC_SOURCES})
@@ -257,14 +258,11 @@ macro(blt_add_library)
             foreach(_s ${_rdc_sources})
                 list(REMOVE_ITEM _normal_sources ${_s})
             endforeach()
-            if(_use_early_rdc)
-                set(_erdc_sources ${_rdc_sources})
-            endif()
         endif()
 
         # Flag when all sources are assigned to EARLY_RDC
         set(_erdc_full FALSE)
-        if(_use_early_rdc AND _erdc_sources AND NOT _normal_sources)
+        if(_use_early_rdc AND _rdc_sources AND NOT _normal_sources)
             set(_erdc_full TRUE)
         endif()
 
@@ -297,29 +295,17 @@ macro(blt_add_library)
                 LIBRARY_TYPE ${_lib_type})
         endif()
         
-        if(BLT_ENABLE_HIP)
-            # Configure HIP language on sources
-            if(_normal_sources)
-                blt_setup_hip_target(
-                    NAME         ${arg_NAME}
-                    SOURCES      ${_normal_sources}
-                    DEPENDS_ON   ${arg_DEPENDS_ON})
-            else()
-                if(_base_is_interface)
-                    message(STATUS "[BLT][HIP] Skipping blt_setup_hip_target for ${arg_NAME}: no non-RDC HIP sources to configure")
-                else()
-                    blt_setup_hip_target(
-                        NAME         ${arg_NAME}
-                        SOURCES      ${_normal_sources}
-                        DEPENDS_ON   ${arg_DEPENDS_ON})
-                endif()
-            endif()
+        if(BLT_ENABLE_HIP AND _normal_sources)
+            blt_setup_hip_target(
+                NAME         ${arg_NAME}
+                SOURCES      ${_normal_sources}
+                DEPENDS_ON   ${arg_DEPENDS_ON})
         endif()
     else()
         #
         #  Header-only library support
         #
-       set(_base_is_interface TRUE)
+        set(_base_is_interface TRUE)
         if( ${CMAKE_VERSION} VERSION_GREATER_EQUAL "3.19.0" )
             # Adding headers here allows them to show up in IDE projects but is not
             # necessary for building
@@ -432,13 +418,12 @@ macro(blt_add_library)
     endif()
 
     # Create early RDC archive and imported target if requested
-    # TODO: not sure if the _erdc_sources is needed in this conditional - might be causing issue for FULL_RDC true
-    if( BLT_ENABLE_HIP AND _use_early_rdc AND _erdc_sources )
+    if( BLT_ENABLE_HIP AND _use_early_rdc )
         blt_setup_hip_early_rdc_target(
             NAME        ${arg_NAME}
             DEPENDS_ON  ${arg_DEPENDS_ON}
             INCLUDES    ${arg_INCLUDES}
-            RDC_SOURCES ${_erdc_sources}
+            RDC_SOURCES ${_rdc_sources}
             HEADERS     ${arg_HEADERS}
             SUFFIX      ${BLT_EARLY_RDC_SUFFIX}
             OBJECT      ${arg_OBJECT}
@@ -454,7 +439,7 @@ macro(blt_add_library)
     # - <UPPERCASE_NAME>_NONINTERFACE_TARGETS: subset of targets that are non-INTERFACE (STATIC/SHARED/OBJECT)
     # - <UPPERCASE_NAME>_RDC_TARGET and <UPPERCASE_NAME>_ERDC_TARGET: if early RDC was created
     set(_blt_created_lib_targets ${arg_NAME})
-    if(BLT_ENABLE_HIP AND _use_early_rdc AND _erdc_sources)
+    if(BLT_ENABLE_HIP AND _use_early_rdc)
         if(_erdc_full)
             list(APPEND _blt_created_lib_targets ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc)
         else()
@@ -476,7 +461,7 @@ macro(blt_add_library)
     else()
         list(APPEND _blt_noninterface_targets ${arg_NAME})
     endif()
-    if(BLT_ENABLE_HIP AND _use_early_rdc AND _erdc_sources)
+    if(BLT_ENABLE_HIP AND _use_early_rdc)
         # Early RDC targets are STATIC libraries
         if(_erdc_full)
             list(APPEND _blt_noninterface_targets ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc)
@@ -491,7 +476,7 @@ macro(blt_add_library)
     set(${_blt_uppercase_name}_NONINTERFACE_TARGETS ${_blt_noninterface_targets})
 
     # Provide direct refs for each created target
-    if(BLT_ENABLE_HIP AND _use_early_rdc AND _erdc_sources)
+    if(BLT_ENABLE_HIP AND _use_early_rdc)
         set(${_blt_uppercase_name}_RDC_TARGET   ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_rdc)
         set(${_blt_uppercase_name}_ERDC_TARGET ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc)
     elseif(_blt_rdc_target)
@@ -563,7 +548,6 @@ macro(blt_add_executable)
     set(_normal_sources ${arg_SOURCES})
     set(_target_sources ${_normal_sources})
     set(_rdc_sources)
-    set(_erdc_sources)
     set(_use_early_rdc FALSE)
     set(_use_rdc FALSE)
     if(BLT_ENABLE_HIP AND (DEFINED arg_EARLY_RDC AND arg_EARLY_RDC))
@@ -587,10 +571,6 @@ macro(blt_add_executable)
              set(_target_sources ${_rdc_sources})
         else()
            set(_target_sources ${_normal_sources})
-        endif()
-
-        if(_use_early_rdc)
-            set(_erdc_sources ${_rdc_sources})
         endif()
     endif()
 
@@ -629,7 +609,7 @@ macro(blt_add_executable)
     # receives -fgpu-rdc below in blt_setup_hip_early_rdc_target().
     if (BLT_ENABLE_HIP AND _use_rdc)
         set(_blt_exe_target_name ${arg_NAME})
-        if (NOT (_use_early_rdc AND _erdc_sources AND _normal_sources))
+        if (NOT (_use_early_rdc AND _rdc_sources AND _normal_sources))
             target_compile_options(${_blt_exe_target_name} PRIVATE $<$<COMPILE_LANGUAGE:HIP>:-fgpu-rdc>)
         endif()
         target_link_options(${_blt_exe_target_name} PRIVATE -fgpu-rdc)
@@ -661,12 +641,12 @@ macro(blt_add_executable)
     endif()
     
     # Create early RDC archive and imported target if requested
-    if( BLT_ENABLE_HIP AND _use_early_rdc AND _erdc_sources )
+    if( BLT_ENABLE_HIP AND _use_early_rdc )
         blt_setup_hip_early_rdc_target(
             NAME        ${arg_NAME}
             DEPENDS_ON  ${arg_DEPENDS_ON}
             INCLUDES    ${arg_INCLUDES}
-            RDC_SOURCES ${_erdc_sources}
+            RDC_SOURCES ${_rdc_sources}
             HEADERS     ${arg_HEADERS}
             SUFFIX      ${BLT_EARLY_RDC_SUFFIX}
             OBJECT      FALSE
@@ -680,7 +660,7 @@ macro(blt_add_executable)
     set(_blt_exec_targets ${arg_NAME})
     set(_blt_lib_targets)
 
-    if(BLT_ENABLE_HIP AND _use_early_rdc AND _erdc_sources)
+    if(BLT_ENABLE_HIP AND _use_early_rdc)
         list(APPEND _blt_lib_targets  ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_rdc ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc)
         list(APPEND _blt_exec_targets  ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_rdc ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc)
     elseif(_blt_rdc_target)
