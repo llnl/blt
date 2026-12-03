@@ -11,23 +11,13 @@ if(CMAKE_VERSION VERSION_LESS "3.18.0")
     message(FATAL_ERROR "CUDA support requires CMake >= 3.18.0")
 endif()
 
-# CMAKE_CUDA_HOST_COMPILER needs to be set prior to enabling the CUDA language
+# Only set CMake's CUDA host compiler if not set and CUDA language has not been enabled.
 get_property(_languages GLOBAL PROPERTY ENABLED_LANGUAGES)
-
-if(NOT CMAKE_CUDA_HOST_COMPILER)
-    if("CUDA" IN_LIST _languages)
-        # Only BLT projects need to set the host compiler first. A project that does not
-        # use BLT and loads this file from an installed config chose its own host compiler.
-        if(BLT_LOADED)
-            message( FATAL_ERROR
-                     "CUDA language enabled prior to setting CMAKE_CUDA_HOST_COMPILER. "
-                     "Please set CMAKE_CUDA_HOST_COMPILER prior to "
-                     "ENABLE_LANGUAGE(CUDA) or PROJECT(.. LANGUAGES CUDA)")
-        endif()
-    elseif(CMAKE_CXX_COMPILER)
-        set(CMAKE_CUDA_HOST_COMPILER ${CMAKE_CXX_COMPILER} CACHE STRING "" FORCE)
+if(NOT DEFINED CMAKE_CUDA_HOST_COMPILER AND NOT "CUDA" IN_LIST _languages)
+    if(CMAKE_CXX_COMPILER)
+        set(CMAKE_CUDA_HOST_COMPILER ${CMAKE_CXX_COMPILER} CACHE STRING "")
     else()
-        set(CMAKE_CUDA_HOST_COMPILER ${CMAKE_C_COMPILER} CACHE STRING "" FORCE)
+        set(CMAKE_CUDA_HOST_COMPILER ${CMAKE_C_COMPILER} CACHE STRING "")
     endif()
 endif()
 
