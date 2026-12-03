@@ -1,5 +1,5 @@
-# Copyright (c) 2017-2025, Lawrence Livermore National Security, LLC and
-# other BLT Project Developers. See the top-level LICENSE file for details
+# Copyright (c) Lawrence Livermore National Security, LLC and other
+# BLT Project Developers. See the top-level LICENSE file for details
 #
 # SPDX-License-Identifier: (BSD-3-Clause)
 
@@ -327,13 +327,6 @@ macro(blt_setup_cuda_target)
 
         set_source_files_properties( ${_cuda_sources} PROPERTIES
                                      LANGUAGE CUDA)
-
-        if (CUDA_SEPARABLE_COMPILATION)
-            set_source_files_properties( ${_cuda_sources} PROPERTIES
-                                         CUDA_SEPARABLE_COMPILATION ON)
-            set_target_properties( ${arg_NAME} PROPERTIES
-                                   CUDA_SEPARABLE_COMPILATION ON)
-        endif()
 
         if (DEFINED arg_LIBRARY_TYPE)
             if (${arg_LIBRARY_TYPE} STREQUAL "static")

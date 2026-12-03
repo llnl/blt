@@ -1,5 +1,5 @@
-# Copyright (c) 2017-2025, Lawrence Livermore National Security, LLC and
-# other BLT Project Developers. See the top-level LICENSE file for details
+# Copyright (c) Lawrence Livermore National Security, LLC and other
+# BLT Project Developers. See the top-level LICENSE file for details
 # 
 # SPDX-License-Identifier: (BSD-3-Clause)
 
@@ -287,7 +287,7 @@ macro(blt_add_library)
             endif()
         endif()
 
-        if (BLT_ENABLE_CUDA AND NOT BLT_ENABLE_CLANG_CUDA)
+        if (BLT_ENABLE_CUDA)
             blt_setup_cuda_target(
                 NAME         ${arg_NAME}
                 SOURCES      ${arg_SOURCES}
@@ -577,7 +577,7 @@ macro(blt_add_executable)
     # Create the base executable from the 'normal' sources
     add_executable( ${arg_NAME} ${_target_sources} ${arg_HEADERS})
 
-    if (BLT_ENABLE_CUDA AND NOT BLT_ENABLE_CLANG_CUDA)
+    if (BLT_ENABLE_CUDA)
         blt_setup_cuda_target(
             NAME         ${arg_NAME}
             SOURCES      ${arg_SOURCES}

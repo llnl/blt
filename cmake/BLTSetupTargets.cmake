@@ -1,5 +1,5 @@
-# Copyright (c) 2017-2025, Lawrence Livermore National Security, LLC and
-# other BLT Project Developers. See the top-level LICENSE file for details
+# Copyright (c) Lawrence Livermore National Security, LLC and other
+# BLT Project Developers. See the top-level LICENSE file for details
 # 
 # SPDX-License-Identifier: (BSD-3-Clause)
 
@@ -49,9 +49,6 @@ else()
   endif()
   if(NOT BLT_ENABLE_FIND_MPI)
     set(BLT_ENABLE_FIND_MPI         ${ENABLE_FIND_MPI})
-  endif()
-  if(NOT BLT_ENABLE_CLANG_CUDA)
-    set(BLT_ENABLE_CLANG_CUDA       ${ENABLE_CLANG_CUDA})
   endif()
 
   message(STATUS "BLT MPI support is ${BLT_ENABLE_MPI}")
