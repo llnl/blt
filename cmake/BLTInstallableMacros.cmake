@@ -13,7 +13,7 @@
 ## Throws a FATAL_ERROR message if any of the specified directories, files, or 
 ## targets do not exist.
 ##------------------------------------------------------------------------------
-macro(blt_assert_exists)
+function(blt_assert_exists)
 
     set(options)
     set(singleValueArgs)
@@ -47,7 +47,118 @@ macro(blt_assert_exists)
         endforeach()
     endif()
 
-endmacro(blt_assert_exists)
+endfunction(blt_assert_exists)
+
+
+##------------------------------------------------------------------------------
+## _blt_return_outputs(<variable name> ...)
+##
+## A macro so that PARENT_SCOPE refers to the caller of the invoking function.
+##------------------------------------------------------------------------------
+macro(_blt_return_outputs)
+    foreach(_blt_return_var ${ARGN})
+        if(DEFINED ${_blt_return_var})
+            set(${_blt_return_var} "${${_blt_return_var}}" PARENT_SCOPE)
+        else()
+            unset(${_blt_return_var} PARENT_SCOPE)
+        endif()
+    endforeach()
+    unset(_blt_return_var)
+endmacro(_blt_return_outputs)
+
+
+##------------------------------------------------------------------------------
+## _blt_copy_usage_requirements(TO <target> FROM <target>
+##                              [COMPILE_LANGUAGE <lang>])
+##
+## Copies rather than links: object libraries only inherit usage requirements
+## set directly on their dependencies, and exports must not refer to FROM.
+## Include directories are never scoped: downstream configs (e.g. axom's) drop
+## include directories that are not existing paths.
+##------------------------------------------------------------------------------
+function(_blt_copy_usage_requirements)
+    cmake_parse_arguments(arg "" "TO;FROM;COMPILE_LANGUAGE" "" ${ARGN})
+
+    foreach(_prop INCLUDE_DIRECTORIES COMPILE_DEFINITIONS COMPILE_OPTIONS
+                  LINK_OPTIONS LINK_DIRECTORIES LINK_LIBRARIES)
+        get_target_property(_values ${arg_FROM} INTERFACE_${_prop})
+        if(NOT _values)
+            continue()
+        endif()
+
+        # e.g. FindOpenMP's include directories; would vanish from an export
+        string(REGEX REPLACE "\\$<BUILD_INTERFACE:([^<>]*)>" "\\1" _values "${_values}")
+
+        if(arg_COMPILE_LANGUAGE AND "${_prop}" MATCHES "^(COMPILE_OPTIONS|COMPILE_DEFINITIONS)$")
+            set(_scoped)
+            foreach(_value IN LISTS _values)
+                list(APPEND _scoped "$<$<COMPILE_LANGUAGE:${arg_COMPILE_LANGUAGE}>:${_value}>")
+            endforeach()
+            set(_values ${_scoped})
+        endif()
+
+        get_target_property(_existing ${arg_TO} INTERFACE_${_prop})
+        if(_existing)
+            list(REMOVE_DUPLICATES _values)
+            foreach(_value IN LISTS _existing)
+                list(REMOVE_ITEM _values "${_value}")
+            endforeach()
+        endif()
+        if(NOT _values)
+            continue()
+        endif()
+
+        if("${_prop}" STREQUAL "INCLUDE_DIRECTORIES" AND NOT CMAKE_NO_SYSTEM_FROM_IMPORTED)
+            set_property(TARGET ${arg_TO} APPEND PROPERTY
+                         INTERFACE_SYSTEM_INCLUDE_DIRECTORIES ${_values})
+        endif()
+        set_property(TARGET ${arg_TO} APPEND PROPERTY INTERFACE_${_prop} ${_values})
+    endforeach()
+endfunction(_blt_copy_usage_requirements)
+
+##------------------------------------------------------------------------------
+## _blt_target_usage(<target> <scope> <INCLUDE_DIRECTORIES|COMPILE_DEFINITIONS|
+##                                     COMPILE_OPTIONS|LINK_OPTIONS> [values...])
+##
+## CMake 3.15 rejects target_*() commands on imported UNKNOWN libraries, so
+## there the INTERFACE_* property is appended directly.
+##------------------------------------------------------------------------------
+function(_blt_target_usage target scope kind)
+    set(_values ${ARGN})
+    if("${_values}" STREQUAL "")
+        return()
+    endif()
+
+    get_target_property(_imported ${target} IMPORTED)
+    get_target_property(_type ${target} TYPE)
+    if(_imported AND "${_type}" STREQUAL "UNKNOWN_LIBRARY" AND CMAKE_VERSION VERSION_LESS "3.16.0")
+        if("${kind}" STREQUAL "INCLUDE_DIRECTORIES")
+            # target_include_directories makes relative paths absolute
+            set(_abs_values)
+            foreach(_value IN LISTS _values)
+                if(NOT "${_value}" MATCHES "^\\$<" AND NOT IS_ABSOLUTE "${_value}")
+                    set(_value "${CMAKE_CURRENT_SOURCE_DIR}/${_value}")
+                endif()
+                list(APPEND _abs_values "${_value}")
+            endforeach()
+            set(_values ${_abs_values})
+        elseif("${kind}" STREQUAL "COMPILE_DEFINITIONS")
+            # target_compile_definitions removes a leading -D
+            list(TRANSFORM _values REPLACE "^-D" "")
+        endif()
+        set_property(TARGET ${target} APPEND PROPERTY INTERFACE_${kind} ${_values})
+    elseif("${kind}" STREQUAL "INCLUDE_DIRECTORIES")
+        target_include_directories(${target} ${scope} ${_values})
+    elseif("${kind}" STREQUAL "COMPILE_DEFINITIONS")
+        target_compile_definitions(${target} ${scope} ${_values})
+    elseif("${kind}" STREQUAL "COMPILE_OPTIONS")
+        target_compile_options(${target} ${scope} ${_values})
+    elseif("${kind}" STREQUAL "LINK_OPTIONS")
+        target_link_options(${target} ${scope} ${_values})
+    else()
+        message(FATAL_ERROR "_blt_target_usage: unknown usage requirement '${kind}'")
+    endif()
+endfunction(_blt_target_usage)
 
 
 ##------------------------------------------------------------------------------
@@ -69,7 +180,7 @@ endmacro(blt_assert_exists)
 ##    INTERFACE_LINK_LIBRARIES
 ##    INTERFACE_SYSTEM_INCLUDE_DIRECTORIES
 ##------------------------------------------------------------------------------
-macro(blt_inherit_target_info)
+function(blt_inherit_target_info)
     set(options)
     set(singleValueArgs TO FROM OBJECT)
     set(multiValueArgs)
@@ -107,12 +218,10 @@ macro(blt_inherit_target_info)
         target_compile_definitions( ${arg_TO} ${_blt_inherit_target_info_scope} ${_interface_defines})
     endif()
 
-    if( ${CMAKE_VERSION} VERSION_GREATER_EQUAL "3.13.0" )
-        get_target_property(_interface_link_options
-                            ${arg_FROM} INTERFACE_LINK_OPTIONS)
-        if ( _interface_link_options )
-            target_link_options( ${arg_TO} ${_blt_inherit_target_info_scope} ${_interface_link_options})
-        endif()
+    get_target_property(_interface_link_options
+                        ${arg_FROM} INTERFACE_LINK_OPTIONS)
+    if ( _interface_link_options )
+        target_link_options( ${arg_TO} ${_blt_inherit_target_info_scope} ${_interface_link_options})
     endif()
 
     get_target_property(_interface_compile_options
@@ -137,14 +246,14 @@ macro(blt_inherit_target_info)
 
     unset(_blt_inherit_target_info_scope)
 
-endmacro(blt_inherit_target_info)
+endfunction(blt_inherit_target_info)
 
 ##------------------------------------------------------------------------------
 ## blt_list_append( TO <list> ELEMENTS [ <element>...] IF <bool> )
 ##
 ## Appends elements to a list if the specified bool evaluates to true.
 ##------------------------------------------------------------------------------
-macro(blt_list_append)
+function(blt_list_append)
 
     set(options)
     set(singleValueArgs TO IF)
@@ -181,7 +290,8 @@ macro(blt_list_append)
     unset(_shouldAdd)
     unset(_listVar)
 
-endmacro(blt_list_append)
+    _blt_return_outputs(${arg_TO})
+endfunction(blt_list_append)
 
 
 ##------------------------------------------------------------------------------
@@ -189,7 +299,7 @@ endmacro(blt_list_append)
 ##
 ## Removes duplicate elements from the given TO list.
 ##------------------------------------------------------------------------------
-macro(blt_list_remove_duplicates)
+function(blt_list_remove_duplicates)
 
     set(options)
     set(singleValueArgs TO )
@@ -208,7 +318,8 @@ macro(blt_list_remove_duplicates)
         list(REMOVE_DUPLICATES ${arg_TO} )
     endif()
 
-endmacro(blt_list_remove_duplicates)
+    _blt_return_outputs(${arg_TO})
+endfunction(blt_list_remove_duplicates)
 
 
 ##------------------------------------------------------------------------------
@@ -218,7 +329,7 @@ endmacro(blt_list_remove_duplicates)
 ##
 ## Adds linker flags to a target by appending to the target's existing flags.
 ##------------------------------------------------------------------------------
-macro(blt_add_target_link_flags)
+function(blt_add_target_link_flags)
 
     set(options)
     set(singleValuedArgs TO SCOPE)
@@ -228,63 +339,22 @@ macro(blt_add_target_link_flags)
     cmake_parse_arguments(arg
          "${options}" "${singleValuedArgs}" "${multiValuedArgs}" ${ARGN} )
 
-    set(_flags ${arg_FLAGS})
-    # Convert rpath flag if linking with CUDA
-    if (CUDA_LINK_WITH_NVCC)
-        string(REPLACE "-Wl,-rpath," "-Xlinker -rpath -Xlinker "
-                       _flags "${_flags}")
-    endif()
-
     # Only add the flag if it is not empty
     if(NOT "${arg_FLAGS}" STREQUAL "")
-        if( ${CMAKE_VERSION} VERSION_GREATER_EQUAL "3.13.0" )
-            # In CMake 3.13+, LINK_FLAGS was converted to LINK_OPTIONS.
-            # This now supports generator expressions and scoping but expects a list
-            # not a string
-            blt_determine_scope(TARGET ${arg_TO} SCOPE "${arg_SCOPE}" OUT _blt_add_target_link_flags_scope)
+        blt_determine_scope(TARGET ${arg_TO} SCOPE "${arg_SCOPE}" OUT _blt_add_target_link_flags_scope)
 
-            # Note: "SHELL:"" causes the flags to be not de-duplicated and parsed with
-            # separate_arguments
-            if(NOT "${arg_FLAGS}" MATCHES SHELL:)
-                target_link_options(${arg_TO} ${_blt_add_target_link_flags_scope} SHELL:${arg_FLAGS})
-            else()
-                target_link_options(${arg_TO} ${_blt_add_target_link_flags_scope} ${arg_FLAGS})
-            endif()
+        # Note: "SHELL:"" causes the flags to be not de-duplicated and parsed with
+        # separate_arguments
+        if(NOT "${arg_FLAGS}" MATCHES SHELL:)
+            _blt_target_usage(${arg_TO} ${_blt_add_target_link_flags_scope} LINK_OPTIONS SHELL:${arg_FLAGS})
         else()
-            # In CMake <= 3.12, there is no target_link_flags or target_link_options command
-            get_target_property(_target_type ${arg_TO} TYPE)
-            if ("${_target_type}" STREQUAL "INTERFACE_LIBRARY")
-                # If it's an interface library, we add the flag via link_libraries
-                if(${CMAKE_VERSION} VERSION_GREATER_EQUAL "3.11.0")
-                    target_link_libraries(${arg_TO} INTERFACE ${_flags})
-                else()
-                    set_property(TARGET ${arg_NAME} APPEND PROPERTY
-                                 INTERFACE_LINK_LIBRARIES ${_flags})
-                endif()
-            else()
-                get_target_property(_link_flags ${arg_TO} LINK_FLAGS)
-                # Append to existing flags
-                if(NOT _link_flags)
-                    set(_link_flags "")
-                endif()
-                set(_link_flags "${_flags} ${_link_flags}")
-
-                # Convert from a CMake ;-list to a string
-                string (REPLACE ";" " " _link_flags_str "${_link_flags}")
-
-                set_target_properties(${arg_TO}
-                                      PROPERTIES LINK_FLAGS "${_link_flags_str}")
-            endif()
-
+            _blt_target_usage(${arg_TO} ${_blt_add_target_link_flags_scope} LINK_OPTIONS ${arg_FLAGS})
         endif()
     endif()
 
-    unset(_flags)
-    unset(_link_flags)
-    unset(_link_flags_str)
     unset(_blt_add_target_link_flags_scope)
 
-endmacro(blt_add_target_link_flags)
+endfunction(blt_add_target_link_flags)
 
 
 ##-----------------------------------------------------------------------------
@@ -301,7 +371,7 @@ endmacro(blt_add_target_link_flags)
 ## OUT    - variable that is filled with the uppercased scope
 ##
 ##-----------------------------------------------------------------------------
-macro(blt_determine_scope)
+function(blt_determine_scope)
 
     set(options)
     set(singleValueArgs TARGET SCOPE OUT)
@@ -349,7 +419,8 @@ macro(blt_determine_scope)
     unset(_targetImported)
     unset(_uppercaseScope)
 
-endmacro(blt_determine_scope)
+    _blt_return_outputs(${arg_OUT})
+endfunction(blt_determine_scope)
 
 
 ##------------------------------------------------------------------------------
@@ -359,7 +430,7 @@ endmacro(blt_determine_scope)
 ##
 ## Adds pre-processor definitions to the given target.
 ##------------------------------------------------------------------------------
-macro(blt_add_target_definitions)
+function(blt_add_target_definitions)
 
     set(options)
     set(singleValueArgs TO SCOPE)
@@ -379,13 +450,13 @@ macro(blt_add_target_definitions)
     # Only add the flag if it is not empty
     string(STRIP "${arg_TARGET_DEFINITIONS}" _strippedDefs)
     if(NOT "${_strippedDefs}" STREQUAL "")
-        target_compile_definitions(${arg_TO} ${_blt_add_target_definitions_scope} ${_strippedDefs})
+        _blt_target_usage(${arg_TO} ${_blt_add_target_definitions_scope} COMPILE_DEFINITIONS ${_strippedDefs})
     endif()
 
     unset(_blt_add_target_definitions_scope)
     unset(_strippedDefs)
 
-endmacro(blt_add_target_definitions)
+endfunction(blt_add_target_definitions)
 
 
 ##------------------------------------------------------------------------------
@@ -396,7 +467,7 @@ endmacro(blt_add_target_definitions)
 ## Adds compiler flags to a target (library, executable or interface) by 
 ## appending to the target's existing flags.
 ##------------------------------------------------------------------------------
-macro(blt_add_target_compile_flags)
+function(blt_add_target_compile_flags)
 
     set(options)
     set(singleValuedArgs TO SCOPE)
@@ -416,19 +487,25 @@ macro(blt_add_target_compile_flags)
     # Only add the flag if it is not empty
     string(STRIP "${arg_FLAGS}" _strippedFlags)
     if(NOT "${_strippedFlags}" STREQUAL "")
-        get_target_property(_target_type ${arg_TO} TYPE)
-        if (("${_target_type}" STREQUAL "INTERFACE_LIBRARY") AND (${CMAKE_VERSION} VERSION_LESS "3.11.0"))
-            set_property(TARGET ${arg_NAME} APPEND PROPERTY
-                         INTERFACE_COMPILE_OPTIONS ${_strippedFlags})
-        else()
-            target_compile_options(${arg_TO} ${_blt_add_target_compile_flags_scope} ${_strippedFlags})
-        endif()
+        # "-DA=1 -DB=2" would otherwise reach the compiler as one quoted argument
+        set(_blt_compile_options)
+        foreach(_flag IN LISTS _strippedFlags)
+            string(STRIP "${_flag}" _flag)
+            if(NOT "${_flag}" MATCHES "^SHELL:" AND NOT "${_flag}" MATCHES "\\$<"
+               AND NOT "${_flag}" MATCHES "[\"']"
+               AND "${_flag}" MATCHES "[ \t]+-")
+                list(APPEND _blt_compile_options "SHELL:${_flag}")
+            elseif(NOT "${_flag}" STREQUAL "")
+                list(APPEND _blt_compile_options "${_flag}")
+            endif()
+        endforeach()
+        _blt_target_usage(${arg_TO} ${_blt_add_target_compile_flags_scope} COMPILE_OPTIONS ${_blt_compile_options})
     endif()
 
     unset(_strippedFlags)
     unset(_blt_add_target_compile_flags_scope)
 
-endmacro(blt_add_target_compile_flags)
+endfunction(blt_add_target_compile_flags)
 
 
 ##------------------------------------------------------------------------------
@@ -437,7 +514,7 @@ endmacro(blt_add_target_compile_flags)
 ## Store all target's dependencies (link libraries and interface link libraries)
 ## recursively in the variable name TLIST holds.
 ##------------------------------------------------------------------------------
-macro(blt_find_target_dependencies)
+function(blt_find_target_dependencies)
     set(options)
     set(singleValuedArgs TARGET TLIST)
     set(multiValuedArgs)
@@ -490,7 +567,9 @@ macro(blt_find_target_dependencies)
     endforeach()
 
     unset(_depends_on)
-endmacro(blt_find_target_dependencies)
+
+    _blt_return_outputs(${arg_TLIST})
+endfunction(blt_find_target_dependencies)
 
 
 ##------------------------------------------------------------------------------
@@ -608,7 +687,8 @@ endfunction(blt_convert_to_system_includes)
 ## Modifies an existing CMake target - sets PUBLIC visibility except for imported
 ## targets and INTERFACE libraries, which use INTERFACE visibility
 ##------------------------------------------------------------------------------
-macro(blt_patch_target)
+function(blt_patch_target)
+    set(options)
     set(singleValueArgs NAME TREAT_INCLUDES_AS_SYSTEM)
     set(multiValueArgs INCLUDES 
                        DEPENDS_ON
@@ -635,12 +715,6 @@ macro(blt_patch_target)
     blt_determine_scope(TARGET ${arg_NAME} OUT _blt_patch_target_scope)
     get_target_property(_target_type ${arg_NAME} TYPE)
 
-    # Interface libraries were heavily restricted pre-3.11
-    set(_standard_lib_interface FALSE)
-    if((${CMAKE_VERSION} VERSION_GREATER_EQUAL "3.11.0") OR (NOT "${_target_type}" STREQUAL "INTERFACE_LIBRARY"))
-        set(_standard_lib_interface TRUE)
-    endif()
-
     # LIBRARIES and DEPENDS_ON are kept separate in case different logic is needed for
     # the library itself versus its dependencies
     set(_libs_to_link "")
@@ -653,21 +727,10 @@ macro(blt_patch_target)
         list(APPEND _libs_to_link ${arg_DEPENDS_ON})
     endif()
 
-    if(_standard_lib_interface)
-        target_link_libraries(${arg_NAME} ${_blt_patch_target_scope} ${_libs_to_link})
-    else()
-        set_property(TARGET ${arg_NAME} APPEND PROPERTY
-                     INTERFACE_LINK_LIBRARIES ${_libs_to_link})
-    endif()
+    target_link_libraries(${arg_NAME} ${_blt_patch_target_scope} ${_libs_to_link})
         
     if( arg_INCLUDES )
-        if(_standard_lib_interface)
-            target_include_directories(${arg_NAME} ${_blt_patch_target_scope} ${arg_INCLUDES})
-        else()
-            # Interface include directories need to be set manually
-            set_property(TARGET ${arg_NAME} APPEND PROPERTY 
-                         INTERFACE_INCLUDE_DIRECTORIES ${arg_INCLUDES})
-        endif()
+        _blt_target_usage(${arg_NAME} ${_blt_patch_target_scope} INCLUDE_DIRECTORIES ${arg_INCLUDES})
     endif()
 
     if(${arg_TREAT_INCLUDES_AS_SYSTEM})
@@ -676,7 +739,7 @@ macro(blt_patch_target)
 
     # FIXME: Is this all that's needed?
     if( arg_FORTRAN_MODULES )
-        target_include_directories(${arg_NAME} ${_blt_patch_target_scope} ${arg_FORTRAN_MODULES})
+        _blt_target_usage(${arg_NAME} ${_blt_patch_target_scope} INCLUDE_DIRECTORIES ${arg_FORTRAN_MODULES})
     endif()
 
     if( arg_COMPILE_FLAGS )
@@ -699,7 +762,7 @@ macro(blt_patch_target)
 
     unset(_blt_patch_target_scope)
 
-endmacro(blt_patch_target)
+endfunction(blt_patch_target)
 
 
 ##------------------------------------------------------------------------------
@@ -717,7 +780,8 @@ endmacro(blt_patch_target)
 ##
 ## Imports a library as a CMake target
 ##------------------------------------------------------------------------------
-macro(blt_import_library)
+function(blt_import_library)
+    set(options)
     set(singleValueArgs NAME TREAT_INCLUDES_AS_SYSTEM GLOBAL EXPORTABLE)
     set(multiValueArgs LIBRARIES
                        INCLUDES 
@@ -758,4 +822,4 @@ macro(blt_import_library)
         COMPILE_FLAGS ${arg_COMPILE_FLAGS}
         LINK_FLAGS ${arg_LINK_FLAGS}
     )
-endmacro(blt_import_library)
+endfunction(blt_import_library)

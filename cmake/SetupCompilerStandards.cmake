@@ -9,6 +9,12 @@ if(NOT DEFINED CMAKE_CXX_EXTENSIONS)
 endif()
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+macro(_blt_append_std_flag_fallback _blt_std)
+    if(NOT CMAKE_CXX${_blt_std}_STANDARD_COMPILE_OPTION)
+        blt_append_custom_compiler_flag(${ARGN})
+    endif()
+endmacro()
+
 set(BLT_CXX_STD "" CACHE STRING "Version of C++ standard")
 set_property(CACHE BLT_CXX_STD PROPERTY STRINGS c++98 c++11 c++14 c++17 c++20 c++23)
 
@@ -17,14 +23,14 @@ if (BLT_CXX_STD)
         set(CMAKE_CXX_STANDARD 98)
     elseif( BLT_CXX_STD STREQUAL c++11 )
         set(CMAKE_CXX_STANDARD 11)
-        blt_append_custom_compiler_flag(
+        _blt_append_std_flag_fallback(11
             FLAGS_VAR CMAKE_CXX_FLAGS
             DEFAULT " "
             XL "-std=c++11"
             PGI "--c++11")
     elseif( BLT_CXX_STD STREQUAL c++14)
         set(CMAKE_CXX_STANDARD 14)
-        blt_append_custom_compiler_flag(
+        _blt_append_std_flag_fallback(14
             FLAGS_VAR CMAKE_CXX_FLAGS
             DEFAULT " "
             XL "-std=c++14"
@@ -35,7 +41,7 @@ if (BLT_CXX_STD)
             message(FATAL_ERROR "XL does not support C++17.")
         endif()
         set(CMAKE_CXX_STANDARD 17)
-        blt_append_custom_compiler_flag(
+        _blt_append_std_flag_fallback(17
             FLAGS_VAR CMAKE_CXX_FLAGS
             DEFAULT " "
             PGI "--c++17")

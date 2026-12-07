@@ -7,24 +7,12 @@
 # MPI
 ################################
 
-# CMake changed some of the output variables that we use from Find(MPI)
-# in 3.10+.  This toggles the variables based on the CMake version
-# the user is running.
-if( ${CMAKE_VERSION} VERSION_GREATER_EQUAL "3.10.0" )
-    if (NOT MPIEXEC_EXECUTABLE AND MPIEXEC)
-        set(MPIEXEC_EXECUTABLE ${MPIEXEC} CACHE PATH "" FORCE)
-    endif()
-
-    set(_mpi_includes_suffix "INCLUDE_DIRS")
-    set(_mpi_compile_flags_suffix "COMPILE_OPTIONS")
-else()
-    if (MPIEXEC_EXECUTABLE AND NOT MPIEXEC)
-        set(MPIEXEC ${MPIEXEC_EXECUTABLE} CACHE PATH "" FORCE)
-    endif()
-
-    set(_mpi_includes_suffix "INCLUDE_PATH")
-    set(_mpi_compile_flags_suffix "COMPILE_FLAGS")
+if (NOT MPIEXEC_EXECUTABLE AND MPIEXEC)
+    set(MPIEXEC_EXECUTABLE ${MPIEXEC} CACHE PATH "" FORCE)
 endif()
+
+set(_mpi_includes_suffix "INCLUDE_DIRS")
+set(_mpi_compile_flags_suffix "COMPILE_OPTIONS")
 
 set(_mpi_compile_flags )
 set(_mpi_includes )
@@ -113,16 +101,6 @@ if (BLT_ENABLE_FIND_MPI)
     string(REPLACE " -L"       ";-L"        _mpi_link_flags "${_mpi_link_flags}")
     string(REPLACE " -pthread" ";-pthread"  _mpi_link_flags "${_mpi_link_flags}")
 
-    # Fixes for linking with NVCC
-    if (CUDA_LINK_WITH_NVCC)
-        # Convert rpath flag if linking with CUDA
-        string(REPLACE "-Wl,-rpath," "-Xlinker -rpath -Xlinker "
-                       _mpi_link_flags "${_mpi_link_flags}")
-        # -pthread just doesn't work with nvcc
-        string(REPLACE "-pthread" " "
-                       _mpi_link_flags "${_mpi_link_flags}")
-    endif()
-
     #-------------------
     # Libraries
     #-------------------
@@ -148,26 +126,13 @@ if (BLT_MPI_LINK_FLAGS)
 endif()
 
 #
-# We use `LINK_OPTIONS` for CMake 3.13 and beyond.
 # To make sure that de-duping doesn't undermine our MPI flags
 # use a string with SHELL: prefix
 #
-if( ${CMAKE_VERSION} VERSION_GREATER_EQUAL "3.13.0" )
-    string(REPLACE ";" " " _mpi_link_flags "${_mpi_link_flags}")
-    set(_mpi_link_flags "SHELL:${_mpi_link_flags}")
-endif()
+string(REPLACE ";" " " _mpi_link_flags "${_mpi_link_flags}")
+set(_mpi_link_flags "SHELL:${_mpi_link_flags}")
 
-# Output all MPI information
-message(STATUS "BLT MPI Compile Flags:  ${_mpi_compile_flags}")
-message(STATUS "BLT MPI Include Paths:  ${_mpi_includes}")
-message(STATUS "BLT MPI Libraries:      ${_mpi_libraries}")
-message(STATUS "BLT MPI Link Flags:     ${_mpi_link_flags}")
-
-if( ${CMAKE_VERSION} VERSION_GREATER_EQUAL "3.10.0" )
-    message(STATUS "MPI Executable:       ${MPIEXEC_EXECUTABLE}")
-else()
-    message(STATUS "MPI Executable:       ${MPIEXEC}")
-endif()
+message(STATUS "MPI Executable:       ${MPIEXEC_EXECUTABLE}")
 message(STATUS "MPI Num Proc Flag:    ${MPIEXEC_NUMPROC_FLAG}")
 message(STATUS "MPI Command Append:   ${BLT_MPI_COMMAND_APPEND}")
 
@@ -188,13 +153,60 @@ if (BLT_ENABLE_FORTRAN)
     endif()
 endif()
 
-# Don't create the mpi target if it already exists.
-blt_import_library(NAME          mpi
-                   INCLUDES      ${_mpi_includes}
-                   TREAT_INCLUDES_AS_SYSTEM ON
-                   LIBRARIES     ${_mpi_libraries}
-                   COMPILE_FLAGS ${_mpi_compile_flags}
-                   LINK_FLAGS    ${_mpi_link_flags}
-                   EXPORTABLE    ${BLT_EXPORT_THIRDPARTY})
+# An ALIAS of a non-global imported target requires CMake 3.18
+set(_blt_mpi_is_global OFF)
+if(NOT BLT_EXPORT_THIRDPARTY AND CMAKE_VERSION VERSION_LESS "3.18.0")
+    set(_blt_mpi_is_global ON)
+endif()
+
+set(_blt_mpi_use_cmake_targets FALSE)
+if(BLT_ENABLE_FIND_MPI AND NOT BLT_MPI_COMPILE_FLAGS AND NOT BLT_MPI_INCLUDES
+   AND NOT BLT_MPI_LIBRARIES AND NOT BLT_MPI_LINK_FLAGS)
+    set(_blt_mpi_use_cmake_targets TRUE)
+endif()
+
+if(_blt_mpi_use_cmake_targets)
+    blt_import_library(NAME          mpi
+                       EXPORTABLE    ${BLT_EXPORT_THIRDPARTY}
+                       GLOBAL        ${_blt_mpi_is_global})
+
+    set(_blt_mpi_targets)
+    foreach(_lang C CXX)
+        if(TARGET MPI::MPI_${_lang})
+            list(APPEND _blt_mpi_targets MPI::MPI_${_lang})
+        endif()
+    endforeach()
+
+    foreach(_tgt IN LISTS _blt_mpi_targets)
+        _blt_copy_usage_requirements(TO mpi FROM ${_tgt})
+    endforeach()
+
+    # FindMPI applies MPI_Fortran's compile options to every language, which
+    # breaks C/C++ compiles for MPIs with Fortran-only flags
+    if(BLT_ENABLE_FORTRAN AND TARGET MPI::MPI_Fortran)
+        _blt_copy_usage_requirements(TO mpi FROM MPI::MPI_Fortran COMPILE_LANGUAGE Fortran)
+        list(APPEND _blt_mpi_targets "MPI::MPI_Fortran (compile options for Fortran sources only)")
+    endif()
+
+    message(STATUS "BLT MPI target uses:   ${_blt_mpi_targets}")
+    unset(_blt_mpi_targets)
+else()
+    message(STATUS "BLT MPI Compile Flags:  ${_mpi_compile_flags}")
+    message(STATUS "BLT MPI Include Paths:  ${_mpi_includes}")
+    message(STATUS "BLT MPI Libraries:      ${_mpi_libraries}")
+    message(STATUS "BLT MPI Link Flags:     ${_mpi_link_flags}")
+
+    blt_import_library(NAME          mpi
+                       INCLUDES      ${_mpi_includes}
+                       TREAT_INCLUDES_AS_SYSTEM ON
+                       LIBRARIES     ${_mpi_libraries}
+                       COMPILE_FLAGS ${_mpi_compile_flags}
+                       LINK_FLAGS    ${_mpi_link_flags}
+                       EXPORTABLE    ${BLT_EXPORT_THIRDPARTY}
+                       GLOBAL        ${_blt_mpi_is_global})
+endif()
 
 add_library(blt::mpi ALIAS mpi)
+
+unset(_blt_mpi_is_global)
+unset(_blt_mpi_use_cmake_targets)

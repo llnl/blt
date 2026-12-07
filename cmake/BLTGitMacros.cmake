@@ -12,7 +12,7 @@
 ##
 ## Runs the supplied git command on the given Git repository.
 ##------------------------------------------------------------------------------
-macro(blt_git)
+function(blt_git)
 
     set(options)
     set(singleValueArgs SOURCE_DIR OUTPUT_VARIABLE RETURN_CODE)
@@ -63,7 +63,8 @@ macro(blt_git)
        message( FATAL_ERROR "Git is not found. Git is required for blt_git()")
     endif()
 
-endmacro(blt_git)
+    _blt_return_outputs(${arg_OUTPUT_VARIABLE} ${arg_RETURN_CODE})
+endfunction(blt_git)
 
 
 ##------------------------------------------------------------------------------
@@ -72,7 +73,7 @@ endmacro(blt_git)
 ##
 ## Checks if we are working with a valid Git repository.
 ##------------------------------------------------------------------------------
-macro(blt_is_git_repo)
+function(blt_is_git_repo)
 
     set(options)
     set(singleValueArgs OUTPUT_STATE SOURCE_DIR )
@@ -107,7 +108,8 @@ macro(blt_is_git_repo)
        set( ${arg_OUTPUT_STATE} TRUE )
     endif()
 
-endmacro(blt_is_git_repo)
+    _blt_return_outputs(${arg_OUTPUT_STATE})
+endfunction(blt_is_git_repo)
 
 ##------------------------------------------------------------------------------
 ## blt_git_tag( OUTPUT_TAG <tag>
@@ -117,7 +119,7 @@ endmacro(blt_is_git_repo)
 ##
 ## Returns the latest tag on a corresponding Git repository.
 ##------------------------------------------------------------------------------
-macro(blt_git_tag)
+function(blt_git_tag)
 
     set(options)
     set(singleValueArgs SOURCE_DIR ON_BRANCH OUTPUT_TAG RETURN_CODE )
@@ -156,7 +158,8 @@ macro(blt_git_tag)
              RETURN_CODE ${arg_RETURN_CODE}
              )
 
-endmacro(blt_git_tag)
+    _blt_return_outputs(${arg_OUTPUT_TAG} ${arg_RETURN_CODE})
+endfunction(blt_git_tag)
 
 ##------------------------------------------------------------------------------
 ## blt_git_branch( BRANCH_NAME <branch>
@@ -165,7 +168,7 @@ endmacro(blt_git_tag)
 ##
 ## Returns the name of the active branch in the checkout space.
 ##------------------------------------------------------------------------------
-macro(blt_git_branch)
+function(blt_git_branch)
 
     set(options)
     set(singleValueArgs SOURCE_DIR BRANCH_NAME RETURN_CODE)
@@ -197,7 +200,8 @@ macro(blt_git_branch)
              RETURN_CODE ${arg_RETURN_CODE}
              )
 
-endmacro(blt_git_branch)
+    _blt_return_outputs(${arg_BRANCH_NAME} ${arg_RETURN_CODE})
+endfunction(blt_git_branch)
 
 ##------------------------------------------------------------------------------
 ## blt_git_hashcode( HASHCODE <hc>
@@ -208,7 +212,7 @@ endmacro(blt_git_branch)
 ##
 ## Returns the SHA-1 hashcode at the tip of a branch.
 ##------------------------------------------------------------------------------
-macro(blt_git_hashcode)
+function(blt_git_hashcode)
 
     set(options)
     set(singleValueArgs SOURCE_DIR HASHCODE ON_BRANCH RETURN_CODE)
@@ -247,4 +251,5 @@ macro(blt_git_hashcode)
               RETURN_CODE ${arg_RETURN_CODE}
               )
 
-endmacro(blt_git_hashcode)
+    _blt_return_outputs(${arg_HASHCODE} ${arg_RETURN_CODE})
+endfunction(blt_git_hashcode)

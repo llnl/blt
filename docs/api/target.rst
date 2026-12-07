@@ -49,6 +49,12 @@ which can be run by the ``run_benchmarks`` build target.  These tests are
 not run when you use the regular ``test`` build target.  The ``run_benchmarks``
 build target will not run regular tests.
 
+Multi-config generators (Visual Studio, Xcode, Ninja Multi-Config) have no
+``Benchmark`` configuration, so there benchmarks are registered for the build
+configurations and reported as skipped by a regular ``ctest`` run.  They run
+through the ``run_benchmarks`` target, or when the ``BLT_RUN_BENCHMARKS``
+environment variable is set (e.g. ``BLT_RUN_BENCHMARKS=1 ctest -C Release -L Benchmark``).
+
 This macro is just a thin wrapper around :ref:`blt_add_test` and assists
 with building up the correct command line for running the benchmark.  For more
 information see :ref:`blt_add_test`.
@@ -96,7 +102,10 @@ blt_add_executable
                         DEPENDS_ON  [dep1 [dep2 ...]]
                         OUTPUT_DIR  [dir]
                         OUTPUT_NAME [name]
-                        FOLDER      [name])
+                        FOLDER      [name]
+                        PRECOMPILE_HEADERS [header1 [header2 ...]]
+                        REUSE_PCH_FROM     [target]
+                        UNITY_BUILD        [ON | OFF])
 
 Adds an executable target to the project.
 
@@ -129,6 +138,19 @@ OUTPUT_NAME
 
 FOLDER
   Name of the IDE folder to ease organization
+
+PRECOMPILE_HEADERS
+  Headers to precompile for this target with ``target_precompile_headers`` (requires CMake 3.16+)
+
+REUSE_PCH_FROM
+  Reuse the precompiled headers of another target instead of building new ones
+  (requires CMake 3.16+). Cannot be combined with ``PRECOMPILE_HEADERS``. Both
+  targets must be compiled with compatible flags; for example clang rejects reusing
+  a library's precompiled header (built with ``-fPIC``) in an executable (``-fPIE``).
+
+UNITY_BUILD
+  ``ON`` or ``OFF`` to enable or disable a unity (jumbo) build for this target
+  (requires CMake 3.16+). If not given, the target follows ``CMAKE_UNITY_BUILD``.
 
 Adds an executable target, called ``<name>``, to be built from the given sources.
 It also adds the given ``INCLUDES`` and ``DEFINES`` from the parameters to this macro
@@ -167,7 +189,10 @@ blt_add_library
                      SHARED       [TRUE | FALSE]
                      OBJECT       [TRUE | FALSE]
                      CLEAR_PREFIX [TRUE | FALSE]
-                     FOLDER       [name])
+                     FOLDER       [name]
+                     PRECOMPILE_HEADERS [header1 [header2 ...]]
+                     REUSE_PCH_FROM     [target]
+                     UNITY_BUILD        [ON | OFF])
 
 Adds a library target to your project.
 
@@ -209,6 +234,20 @@ CLEAR_PREFIX
 
 FOLDER
   Name of the IDE folder to ease organization
+
+PRECOMPILE_HEADERS
+  Headers to precompile for this target with ``target_precompile_headers`` (requires CMake 3.16+)
+
+REUSE_PCH_FROM
+  Reuse the precompiled headers of another target instead of building new ones
+  (requires CMake 3.16+). Cannot be combined with ``PRECOMPILE_HEADERS``. Both
+  targets must be compiled with compatible flags; for example clang rejects reusing
+  a library's precompiled header (built with ``-fPIC``) in an executable (``-fPIE``).
+
+UNITY_BUILD
+  ``ON`` or ``OFF`` to enable or disable a unity (jumbo) build for this target
+  (requires CMake 3.16+). If not given, the target follows ``CMAKE_UNITY_BUILD``.
+  Ignored for header-only libraries.
 
 This macro creates a true CMake target that can be altered by other CMake commands
 like normal, such as ``set_target_property()``.  It also adds ``SOURCES`` and ``HEADERS``

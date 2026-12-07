@@ -10,7 +10,7 @@ include(${BLT_ROOT_DIR}/cmake/BLTPrivateMacros.cmake)
 ##
 ## Sets the folder property of cmake target <target> to <folder>.
 ##------------------------------------------------------------------------------
-macro(blt_set_target_folder)
+function(blt_set_target_folder)
 
     set(options)
     set(singleValuedArgs TARGET FOLDER)
@@ -38,7 +38,7 @@ macro(blt_set_target_folder)
         set_property(TARGET ${arg_TARGET} PROPERTY FOLDER "${arg_FOLDER}")
     endif()
 
-endmacro(blt_set_target_folder)
+endfunction(blt_set_target_folder)
 
 
 ##------------------------------------------------------------------------------
@@ -54,7 +54,8 @@ endmacro(blt_set_target_folder)
 ##
 ## Registers a library to the project to ease use in other BLT macro calls.
 ##------------------------------------------------------------------------------
-macro(blt_register_library)
+function(blt_register_library)
+    set(options)
 
     set(singleValueArgs NAME OBJECT TREAT_INCLUDES_AS_SYSTEM)
     set(multiValueArgs INCLUDES 
@@ -73,15 +74,14 @@ macro(blt_register_library)
 
     set(_BLT_${uppercase_name}_IS_REGISTERED_LIBRARY TRUE CACHE BOOL "" FORCE)
 
-    if( arg_DEPENDS_ON )
-        set(_BLT_${uppercase_name}_DEPENDS_ON ${arg_DEPENDS_ON} CACHE STRING "" FORCE)
-        mark_as_advanced(_BLT_${uppercase_name}_DEPENDS_ON)
-    endif()
-
-    if( arg_INCLUDES )
-        set(_BLT_${uppercase_name}_INCLUDES ${arg_INCLUDES} CACHE STRING "" FORCE)
-        mark_as_advanced(_BLT_${uppercase_name}_INCLUDES)
-    endif()
+    foreach(_field DEPENDS_ON INCLUDES COMPILE_FLAGS LINK_FLAGS DEFINES)
+        if( arg_${_field} )
+            set(_BLT_${uppercase_name}_${_field} "${arg_${_field}}" CACHE STRING "" FORCE)
+            mark_as_advanced(_BLT_${uppercase_name}_${_field})
+        else()
+            unset(_BLT_${uppercase_name}_${_field} CACHE)
+        endif()
+    endforeach()
 
     if( ${arg_OBJECT} )
         set(_BLT_${uppercase_name}_IS_OBJECT_LIBRARY TRUE CACHE BOOL "" FORCE)
@@ -99,12 +99,14 @@ macro(blt_register_library)
     mark_as_advanced(_BLT_${uppercase_name}_TREAT_INCLUDES_AS_SYSTEM)
 
     if( ENABLE_FORTRAN AND arg_FORTRAN_MODULES )
-        set(_BLT_${uppercase_name}_FORTRAN_MODULES ${arg_INCLUDES} CACHE STRING "" FORCE)
+        set(_BLT_${uppercase_name}_FORTRAN_MODULES "${arg_FORTRAN_MODULES}" CACHE STRING "" FORCE)
         mark_as_advanced(_BLT_${uppercase_name}_FORTRAN_MODULES)
+    else()
+        unset(_BLT_${uppercase_name}_FORTRAN_MODULES CACHE)
     endif()
 
     if( arg_LIBRARIES )
-        set(_BLT_${uppercase_name}_LIBRARIES ${arg_LIBRARIES} CACHE STRING "" FORCE)
+        set(_BLT_${uppercase_name}_LIBRARIES "${arg_LIBRARIES}" CACHE STRING "" FORCE)
     else()
         # This prevents cmake from falling back on adding -l<library name>
         # to the command line for BLT registered libraries which are not
@@ -113,22 +115,46 @@ macro(blt_register_library)
     endif()
     mark_as_advanced(_BLT_${uppercase_name}_LIBRARIES)
 
-    if( arg_COMPILE_FLAGS )
-        set(_BLT_${uppercase_name}_COMPILE_FLAGS "${arg_COMPILE_FLAGS}" CACHE STRING "" FORCE)
-        mark_as_advanced(_BLT_${uppercase_name}_COMPILE_FLAGS)
-    endif()
+endfunction(blt_register_library)
 
-    if( arg_LINK_FLAGS )
-        set(_BLT_${uppercase_name}_LINK_FLAGS "${arg_LINK_FLAGS}" CACHE STRING "" FORCE)
-        mark_as_advanced(_BLT_${uppercase_name}_LINK_FLAGS)
+##------------------------------------------------------------------------------
+## Compatibility: blt_add_library and blt_add_executable used to be macros that
+## left arg_NAME in the caller's scope, and some projects read it afterwards.
+## They still set it, and on CMake 3.17+ such a read gets a deprecation warning.
+##------------------------------------------------------------------------------
+macro(_blt_leak_arg_name)
+    if(NOT "${_blt_caller_arg_NAME}" STREQUAL "${arg_NAME}")
+        set(arg_NAME "${arg_NAME}" PARENT_SCOPE)
+        set_property(GLOBAL PROPERTY _BLT_LEAKED_ARG_NAME "${arg_NAME}")
     endif()
+endmacro(_blt_leak_arg_name)
 
-    if( arg_DEFINES )
-        set(_BLT_${uppercase_name}_DEFINES ${arg_DEFINES} CACHE STRING "" FORCE)
-        mark_as_advanced(_BLT_${uppercase_name}_DEFINES)
+# A macro, so CMAKE_CURRENT_FUNCTION_LIST_DIR is that of the accessing function
+macro(_blt_watch_leaked_arg_name _blt_watch_var _blt_watch_access _blt_watch_value)
+    string(FIND "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/" "${BLT_ROOT_DIR}/" _blt_watch_in_blt)
+    if(NOT _blt_watch_in_blt EQUAL 0)
+        if("${_blt_watch_access}" MATCHES "MODIFIED|REMOVED")
+            set_property(GLOBAL PROPERTY _BLT_LEAKED_ARG_NAME "")
+        elseif("${_blt_watch_access}" MATCHES "READ")
+            get_property(_blt_watch_leaked GLOBAL PROPERTY _BLT_LEAKED_ARG_NAME)
+            if(NOT "${_blt_watch_leaked}" STREQUAL "" AND "${_blt_watch_value}" STREQUAL "${_blt_watch_leaked}")
+                set_property(GLOBAL PROPERTY _BLT_LEAKED_ARG_NAME "")
+                message(DEPRECATION "arg_NAME (\"${_blt_watch_value}\") was set by "
+                        "blt_add_library or blt_add_executable. BLT will stop setting it in "
+                        "a future release; set it in your own code instead.")
+            endif()
+            unset(_blt_watch_leaked)
+        endif()
     endif()
+    unset(_blt_watch_in_blt)
+endmacro(_blt_watch_leaked_arg_name)
 
-endmacro(blt_register_library)
+get_property(_blt_arg_name_watched GLOBAL PROPERTY _BLT_ARG_NAME_WATCHED)
+if(NOT _blt_arg_name_watched AND NOT CMAKE_VERSION VERSION_LESS "3.17.0")
+    variable_watch(arg_NAME _blt_watch_leaked_arg_name)
+    set_property(GLOBAL PROPERTY _BLT_ARG_NAME_WATCHED TRUE)
+endif()
+unset(_blt_arg_name_watched)
 
 ##------------------------------------------------------------------------------
 ## blt_add_library( NAME         <libname>
@@ -142,15 +168,20 @@ endmacro(blt_register_library)
 ##                  SHARED       [TRUE | FALSE]
 ##                  OBJECT       [TRUE | FALSE]
 ##                  CLEAR_PREFIX [TRUE | FALSE]
-##                  FOLDER       [name])
+##                  FOLDER       [name]
+##                  PRECOMPILE_HEADERS [header1 [header2 ...]]
+##                  REUSE_PCH_FROM     [target]
+##                  UNITY_BUILD        [ON | OFF])
 ##
 ## Adds a library target, called <libname>, to be built from the given sources.
 ##------------------------------------------------------------------------------
-macro(blt_add_library)
+function(blt_add_library)
+    set(_blt_caller_arg_NAME "${arg_NAME}")
 
     set(options)
-    set(singleValueArgs NAME OUTPUT_NAME OUTPUT_DIR SHARED OBJECT CLEAR_PREFIX FOLDER)
-    set(multiValueArgs SOURCES HEADERS INCLUDES DEFINES DEPENDS_ON)
+    set(singleValueArgs NAME OUTPUT_NAME OUTPUT_DIR SHARED OBJECT CLEAR_PREFIX FOLDER
+                        REUSE_PCH_FROM UNITY_BUILD)
+    set(multiValueArgs SOURCES HEADERS INCLUDES DEFINES DEPENDS_ON PRECOMPILE_HEADERS)
 
     # parse the arguments
     cmake_parse_arguments(arg
@@ -283,7 +314,13 @@ macro(blt_add_library)
         blt_clean_target(TARGET ${arg_NAME})
     endif()
 
-endmacro(blt_add_library)
+    blt_setup_build_acceleration(NAME               ${arg_NAME}
+                                 PRECOMPILE_HEADERS ${arg_PRECOMPILE_HEADERS}
+                                 REUSE_PCH_FROM     ${arg_REUSE_PCH_FROM}
+                                 UNITY_BUILD        ${arg_UNITY_BUILD})
+
+    _blt_leak_arg_name()
+endfunction(blt_add_library)
 
 
 ##------------------------------------------------------------------------------
@@ -295,15 +332,19 @@ endmacro(blt_add_library)
 ##                     DEPENDS_ON  [dep1 [dep2 ...]]
 ##                     OUTPUT_DIR  [dir]
 ##                     OUTPUT_NAME [name]
-##                     FOLDER      [name])
+##                     FOLDER      [name]
+##                     PRECOMPILE_HEADERS [header1 [header2 ...]]
+##                     REUSE_PCH_FROM     [target]
+##                     UNITY_BUILD        [ON | OFF])
 ##
 ## Adds an executable target, called <name>, to be built from the given sources.
 ##------------------------------------------------------------------------------
-macro(blt_add_executable)
+function(blt_add_executable)
+    set(_blt_caller_arg_NAME "${arg_NAME}")
 
     set(options )
-    set(singleValueArgs NAME OUTPUT_DIR OUTPUT_NAME FOLDER)
-    set(multiValueArgs HEADERS SOURCES INCLUDES DEFINES DEPENDS_ON)
+    set(singleValueArgs NAME OUTPUT_DIR OUTPUT_NAME FOLDER REUSE_PCH_FROM UNITY_BUILD)
+    set(multiValueArgs HEADERS SOURCES INCLUDES DEFINES DEPENDS_ON PRECOMPILE_HEADERS)
 
     # Parse the arguments to the macro
     cmake_parse_arguments(arg
@@ -347,15 +388,6 @@ macro(blt_add_executable)
                      DEPENDS_ON ${arg_DEPENDS_ON} 
                      OBJECT     FALSE)
 
-    # Override the linker language with INTERFACE_BLT_LINKER_LANGUAGE_OVERRIDE, if applicable
-    # Will have just been populated by blt_setup_target
-    get_target_property(_blt_link_lang ${arg_NAME} INTERFACE_BLT_LINKER_LANGUAGE_OVERRIDE)
-    if(_blt_link_lang)
-        # This is the final link (b/c executable), so override the actual LINKER_LANGUAGE
-        # BLT currently uses this to override for HIP and CUDA linkers
-        set_target_properties(${arg_NAME} PROPERTIES LINKER_LANGUAGE ${_blt_link_lang})
-    endif()
-
     if ( arg_INCLUDES )
         target_include_directories(${arg_NAME} PUBLIC ${arg_INCLUDES})
     endif()
@@ -384,7 +416,13 @@ macro(blt_add_executable)
 
     blt_clean_target(TARGET ${arg_NAME})
 
-endmacro(blt_add_executable)
+    blt_setup_build_acceleration(NAME               ${arg_NAME}
+                                 PRECOMPILE_HEADERS ${arg_PRECOMPILE_HEADERS}
+                                 REUSE_PCH_FROM     ${arg_REUSE_PCH_FROM}
+                                 UNITY_BUILD        ${arg_UNITY_BUILD})
+
+    _blt_leak_arg_name()
+endfunction(blt_add_executable)
 
 
 ##------------------------------------------------------------------------------
@@ -397,7 +435,7 @@ endmacro(blt_add_executable)
 ##
 ## Adds a test to the project.
 ##------------------------------------------------------------------------------
-macro(blt_add_test)
+function(blt_add_test)
 
     set(options )
     set(singleValueArgs NAME NUM_MPI_TASKS NUM_OMP_THREADS WORKING_DIRECTORY)
@@ -436,8 +474,20 @@ macro(blt_add_test)
         get_target_property(_test_directory ${arg_NAME} RUNTIME_OUTPUT_DIRECTORY )
     endif()
     
-    # Append the test_directory to the test argument, accounting for multi-config generators
-    if( NOT CMAKE_CONFIGURATION_TYPES )
+    list(GET arg_COMMAND 0 _command_exe)
+    set(_command_is_exe_target FALSE)
+    if( TARGET ${_command_exe} )
+        get_target_property(_command_type ${_command_exe} TYPE)
+        if( "${_command_type}" STREQUAL "EXECUTABLE" )
+            set(_command_is_exe_target TRUE)
+        endif()
+    endif()
+    get_property(_blt_is_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+    if( _command_is_exe_target )
+        set(_test_command ${arg_COMMAND})
+        list(REMOVE_AT _test_command 0)
+        list(INSERT _test_command 0 "$<TARGET_FILE:${_command_exe}>")
+    elseif( NOT _blt_is_multi_config )
         if(NOT "${_test_directory}" STREQUAL "")
             set(_test_command ${_test_directory}/${arg_COMMAND} )
         else()
@@ -468,19 +518,20 @@ macro(blt_add_test)
 
         # prefix command with mpi executable in MPI configs
         if( BLT_ENABLE_MPI)
-            # Handle CMake changing MPIEXEC to MPIEXEC_EXECUTABLE
-            if( ${CMAKE_VERSION} VERSION_GREATER_EQUAL "3.10.0" )
-                set(_mpiexec ${MPIEXEC_EXECUTABLE})
-            else()
-                set(_mpiexec ${MPIEXEC})
-            endif()
-
-            set(_test_command ${_mpiexec} ${MPIEXEC_NUMPROC_FLAG} ${arg_NUM_MPI_TASKS} ${BLT_MPI_COMMAND_APPEND} ${_test_command} )
+            set(_test_command ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${arg_NUM_MPI_TASKS} ${BLT_MPI_COMMAND_APPEND} ${_test_command} )
         elseif( arg_NUM_MPI_TASKS EQUAL 1)
             # no-op: Allow NUM_MPI_TASKS to be 1 when not using MPI
         else()
             message(FATAL_ERROR "In blt_add_test(), attempted to invoke a test with ${arg_NUM_MPI_TASKS} ranks in a non-mpi configuration")
         endif()
+    endif()
+
+    # Set by blt_add_benchmark. Older CMake parses options after -P <script>,
+    # so the command is passed in a variable.
+    if( _blt_run_through_benchmark_script )
+        list(JOIN _test_command "$<SEMICOLON>" _test_command)
+        set(_test_command ${CMAKE_COMMAND} "-DBLT_BENCHMARK_COMMAND=${_test_command}"
+                          -P ${BLT_ROOT_DIR}/cmake/BLTRunBenchmark.cmake)
     endif()
 
     add_test(NAME              ${arg_NAME}
@@ -494,7 +545,7 @@ macro(blt_add_test)
                      APPEND PROPERTY ENVIRONMENT OMP_NUM_THREADS=${arg_NUM_OMP_THREADS})
     endif()
 
-endmacro(blt_add_test)
+endfunction(blt_add_test)
 
 
 ##------------------------------------------------------------------------------
@@ -507,7 +558,7 @@ endmacro(blt_add_test)
 ##
 ## Adds a benchmark to the project.
 ##------------------------------------------------------------------------------
-macro(blt_add_benchmark)
+function(blt_add_benchmark)
 
     set(options)
     set(singleValueArgs NAME NUM_MPI_TASKS NUM_OMP_THREADS WORKING_DIRECTORY)
@@ -517,21 +568,33 @@ macro(blt_add_benchmark)
     cmake_parse_arguments(arg
      "${options}" "${singleValueArgs}" "${multiValueArgs}" ${ARGN} )
 
-    # The 'CONFIGURATIONS Benchmark' line excludes benchmarks 
-    # from the general list of tests
+    # Multi-config generators drop tests for configurations they don't have,
+    # so a 'Benchmark' configuration cannot hide them there.
+    get_property(_blt_is_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+    set(_blt_run_through_benchmark_script ${_blt_is_multi_config})
+    if(_blt_is_multi_config)
+        set(_blt_benchmark_configs ${arg_CONFIGURATIONS})
+    else()
+        set(_blt_benchmark_configs Benchmark ${arg_CONFIGURATIONS})
+    endif()
+
     blt_add_test( NAME              ${arg_NAME}
                   COMMAND           ${arg_COMMAND}
                   NUM_MPI_TASKS     ${arg_NUM_MPI_TASKS}
                   NUM_OMP_THREADS   ${arg_NUM_OMP_THREADS}
-                  CONFIGURATIONS    Benchmark ${arg_CONFIGURATIONS}
+                  CONFIGURATIONS    ${_blt_benchmark_configs}
                   WORKING_DIRECTORY ${arg_WORKING_DIRECTORY})
 
     # The 'LABELS Benchmark` prevents regular tests from
     # running when running benchmarks custom target
     set_tests_properties( ${arg_NAME}
                           PROPERTIES LABELS "Benchmark")
+    if(_blt_is_multi_config)
+        set_tests_properties( ${arg_NAME} PROPERTIES
+                              SKIP_REGULAR_EXPRESSION "BLT benchmark skipped")
+    endif()
 
-endmacro(blt_add_benchmark)
+endfunction(blt_add_benchmark)
 
 
 ##------------------------------------------------------------------------------
@@ -550,7 +613,7 @@ endmacro(blt_add_benchmark)
 ##
 ## Appends compiler-specific flags to a given variable of flags
 ##------------------------------------------------------------------------------
-macro(blt_append_custom_compiler_flag)
+function(blt_append_custom_compiler_flag)
 
    set(options)
    set(singleValueArgs FLAGS_VAR DEFAULT GNU CLANG PGI INTEL INTELLLVM XL MSVC MSVC_INTEL CRAY)
@@ -615,7 +678,8 @@ macro(blt_append_custom_compiler_flag)
    endif()
    unset(lower_flag_var)
 
-endmacro(blt_append_custom_compiler_flag)
+    _blt_return_outputs(${arg_FLAGS_VAR})
+endfunction(blt_append_custom_compiler_flag)
 
 
 ##------------------------------------------------------------------------------
@@ -626,7 +690,7 @@ endmacro(blt_append_custom_compiler_flag)
 ##
 ## This command is used to find a list of libraries.
 ##------------------------------------------------------------------------------
-macro(blt_find_libraries)
+function(blt_find_libraries)
 
     set(options )
     set(singleValueArgs FOUND_LIBS REQUIRED )
@@ -668,7 +732,8 @@ macro(blt_find_libraries)
         endif()
     endforeach()
 
-endmacro(blt_find_libraries)
+    _blt_return_outputs(${arg_FOUND_LIBS})
+endfunction(blt_find_libraries)
 
 
 ##------------------------------------------------------------------------------
@@ -686,10 +751,13 @@ endmacro(blt_find_libraries)
 ## These values are defaulted to the appropriate values for CMAKE_HOST_APPLE and 
 ## CMAKE_HOST_UNIX.
 ##
-## Note: This macro does not currently work for Windows
+## With CMake 3.30+ and no LINK_PREPEND/LINK_POSTPEND given, CMake's WHOLE_ARCHIVE
+## link feature is used instead, which also supports Windows.
+##
+## Note: With CMake < 3.30 this macro does not work for Windows
 ##
 ##------------------------------------------------------------------------------
-macro(blt_combine_static_libraries)
+function(blt_combine_static_libraries)
 
     set(options )
     set(singleValueArgs NAME LINK_PREPEND LINK_POSTPEND LIB_TYPE )
@@ -711,46 +779,63 @@ macro(blt_combine_static_libraries)
         message(FATAL_ERROR "blt_combine_static_libraries(NAME ${arg_NAME} ...) called with no given source libraries")
     endif()
     
-    # Default linker flags if not given
-    if( NOT arg_LINK_PREPEND )
-        if( CMAKE_HOST_APPLE )
-            set( _link_prepend "-Wl,-force_load" )
-        elseif( CMAKE_HOST_UNIX )
-            set( _link_prepend "-Wl,--whole-archive" )
-        elseif( CMAKE_HOST_WIN32 )
-            # This used to work. Needs to be fixed
-            # set( _link_prepend "-WHOLEARCHIVE:" )
-            message(FATAL_ERROR "blt_combine_static_libraries does not support ${CMAKE_HOST_SYSTEM}")
-        else()
-            message(FATAL_ERROR "blt_combine_static_libraries does not support ${CMAKE_HOST_SYSTEM}")
-        endif()
-    else()
-        set( _link_prepend ${arg_LINK_PREPEND})
+    # WHOLE_ARCHIVE exists since 3.24, but before 3.30 CMake refuses to link when
+    # a source library also reaches the link line without the feature (e.g. one
+    # source library depends on another).
+    set( _blt_use_whole_archive_feature FALSE )
+    if( CMAKE_VERSION VERSION_GREATER_EQUAL "3.30.0" AND
+        NOT arg_LINK_PREPEND AND NOT arg_LINK_POSTPEND )
+        set( _blt_use_whole_archive_feature TRUE )
     endif()
 
-    if( NOT arg_LINK_POSTPEND )
-        if( CMAKE_HOST_APPLE )
-            set( _link_postpend "" )
-        elseif( CMAKE_HOST_UNIX )
-            set( _link_postpend "-Wl,--no-whole-archive" )
-        elseif( CMAKE_HOST_WIN32 )
-            set( _link_postpend "" )
-        else()
-            message(FATAL_ERROR "blt_combine_static_libraries does not support ${CMAKE_HOST_SYSTEM}")
-        endif()
-    else()
-        set( _link_postpend ${arg_LINK_POSTPEND})
-    endif()
-    
-    # Create link line that has all the libraries to combine on it
     set( libLinkLine "" )
-    foreach( lib ${arg_SOURCE_LIBS} )
-        if( CMAKE_HOST_UNIX )
-            list( APPEND libLinkLine ${_link_prepend} ${lib} ${_link_postpend} )
-        elseif( CMAKE_HOST_WIN32 )
-            list( APPEND libLinkLine "${_link_prepend}${lib}" )
+    if( _blt_use_whole_archive_feature )
+        foreach( lib ${arg_SOURCE_LIBS} )
+            list( APPEND libLinkLine "$<LINK_LIBRARY:WHOLE_ARCHIVE,${lib}>" )
+        endforeach()
+    else()
+        # Default linker flags if not given
+        if( NOT arg_LINK_PREPEND )
+            if( CMAKE_HOST_APPLE )
+                set( _link_prepend "-Wl,-force_load" )
+            elseif( CMAKE_HOST_UNIX )
+                set( _link_prepend "-Wl,--whole-archive" )
+            elseif( CMAKE_HOST_WIN32 )
+                # This used to work. Needs to be fixed
+                # set( _link_prepend "-WHOLEARCHIVE:" )
+                message(FATAL_ERROR "blt_combine_static_libraries does not support ${CMAKE_HOST_SYSTEM}")
+            else()
+                message(FATAL_ERROR "blt_combine_static_libraries does not support ${CMAKE_HOST_SYSTEM}")
+            endif()
+        else()
+            set( _link_prepend ${arg_LINK_PREPEND})
         endif()
-    endforeach()
+
+        if( NOT arg_LINK_POSTPEND )
+            if( CMAKE_HOST_APPLE )
+                set( _link_postpend "" )
+            elseif( CMAKE_HOST_UNIX )
+                set( _link_postpend "-Wl,--no-whole-archive" )
+            elseif( CMAKE_HOST_WIN32 )
+                set( _link_postpend "" )
+            else()
+                message(FATAL_ERROR "blt_combine_static_libraries does not support ${CMAKE_HOST_SYSTEM}")
+            endif()
+        else()
+            set( _link_postpend ${arg_LINK_POSTPEND})
+        endif()
+    
+        # Create link line that has all the libraries to combine on it
+        set( libLinkLine "" )
+        foreach( lib ${arg_SOURCE_LIBS} )
+            if( CMAKE_HOST_UNIX )
+                list( APPEND libLinkLine ${_link_prepend} ${lib} ${_link_postpend} )
+            elseif( CMAKE_HOST_WIN32 )
+                list( APPEND libLinkLine "${_link_prepend}${lib}" )
+            endif()
+        endforeach()
+
+    endif()
 
     # Decide if the created library is static or shared
     if( ${arg_LIB_TYPE} STREQUAL "STATIC" )
@@ -767,6 +852,12 @@ macro(blt_combine_static_libraries)
 
     # Add the combined link line flag
     target_link_libraries( ${arg_NAME} PRIVATE ${libLinkLine})
+
+    # A DLL built from static libraries has no dllexport annotations, so export
+    # everything or no import library is produced.
+    if( _lib_type STREQUAL "SHARED" )
+        set_target_properties( ${arg_NAME} PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON )
+    endif()
 
     # Add the includes that should be inherited from themselves and their dependencies
     set( interface_include_directories "" )
@@ -851,7 +942,7 @@ macro(blt_combine_static_libraries)
     unset( _lib_type )
     unset( _link_prepend )
     unset( _link_postpend )
-endmacro(blt_combine_static_libraries)
+endfunction(blt_combine_static_libraries)
 
 
 ##------------------------------------------------------------------------------
@@ -873,7 +964,7 @@ endmacro(blt_combine_static_libraries)
 ## PROPERTY_VALUE_REGEX = .* (print every property value)
 ## 
 ##------------------------------------------------------------------------------
-macro(blt_print_target_properties)
+function(blt_print_target_properties)
 
     set(options)
     set(singleValuedArgs TARGET CHILDREN PROPERTY_NAME_REGEX PROPERTY_VALUE_REGEX)
@@ -941,7 +1032,7 @@ macro(blt_print_target_properties)
     unset(_target_upper)
     unset(_is_blt_registered_target)
     unset(_is_cmake_target)
-endmacro(blt_print_target_properties)
+endfunction(blt_print_target_properties)
 
 
 ##------------------------------------------------------------------------------
@@ -957,7 +1048,7 @@ endmacro(blt_print_target_properties)
 ## VALUE_REGEX = .* (print every property value)
 ## 
 ##------------------------------------------------------------------------------
-macro(blt_print_variables)
+function(blt_print_variables)
 
     set(options            IGNORE_CASE)
     set(singleValuedArgs   NAME_REGEX VALUE_REGEX)
@@ -992,12 +1083,6 @@ macro(blt_print_variables)
         set(arg_VALUE_REGEX ".*")
     endif()
 
-
-    # Note: 'if(DEFINED CACHE{var})' is only avaliable in CMake@3.14+
-    set(_has_defined_cache FALSE)
-    if( ${CMAKE_VERSION} VERSION_GREATER_EQUAL "3.14.0")
-        set(_has_defined_cache TRUE)
-    endif()
 
     # Start with a sorted, unique list of all variables
     get_cmake_property(_vars VARIABLES)
@@ -1049,7 +1134,7 @@ macro(blt_print_variables)
         if (_match_name AND _match_value)
             set(_v_print_name ${_v})
             # If it's a cache variable, wrap in "CACHE{}"
-            if(_has_defined_cache AND DEFINED CACHE{${_v}})
+            if(DEFINED CACHE{${_v}})
                 # Append TYPE to cache variable name, if non-empty
                 get_property(_type CACHE ${_v} PROPERTY TYPE)
                 if(NOT "" STREQUAL "${_type}")
@@ -1067,18 +1152,9 @@ macro(blt_print_variables)
 
     unset(_case_sensitive)
     unset(_vars)
-    unset(_has_defined_cache)
     unset(_match_name)
     unset(_match_value)
-endmacro(blt_print_variables)
-
-# The following variables control whether third-party libraries (TPLs) should have targets exported from  
-# a project using BLT, or if the TPLs should be configured downstream and have their setup CMake files 
-# installed.  These are set by calling either blt_install_tpl_setups or blt_export_tpl_targets.
-set(_BLT_EXPORT_TPL_TARGETS FALSE)
-mark_as_advanced(_BLT_EXPORT_TPL_TARGETS)
-set(_BLT_INSTALL_TPL_SETUPS FALSE)
-mark_as_advanced(_BLT_INSTALL_TPL_SETUPS)
+endfunction(blt_print_variables)
 
 ##------------------------------------------------------------------------------
 ## blt_export_tpl_targets(EXPORT <export-set> NAMESPACE <namespace>)
@@ -1086,7 +1162,7 @@ mark_as_advanced(_BLT_INSTALL_TPL_SETUPS)
 ## Add targets for BLT's third-party libraries to the given export-set, prefixed
 ## with the provided namespace.
 ##------------------------------------------------------------------------------
-macro(blt_export_tpl_targets)
+function(blt_export_tpl_targets)
     set(options)
     set(singleValuedArgs NAMESPACE EXPORT)
     set(multiValuedArgs)
@@ -1099,13 +1175,14 @@ macro(blt_export_tpl_targets)
         message(FATAL_ERROR "EXPORT is a required parameter for the blt_export_tpl_targets macro.")
     endif()
 
-    if(_BLT_INSTALL_TPL_SETUPS)
+    get_property(_blt_tpl_setups_installed GLOBAL PROPERTY _BLT_INSTALL_TPL_SETUPS)
+    if(_blt_tpl_setups_installed)
         message(FATAL_ERROR "TPL setup files have already been installed using blt_install_tpl_setups.  
                              TPL libraries cannot be both exported and installed.")
     endif()
     # Set the variable indicating that TPL libraries will be exported to guard against users
     # simultaneously exporting and installing flexible TPL targets.
-    set(_BLT_EXPORT_TPL_TARGETS TRUE)
+    set_property(GLOBAL PROPERTY _BLT_EXPORT_TPL_TARGETS TRUE)
 
     set(_blt_tpl_targets)
     blt_list_append(TO _blt_tpl_targets ELEMENTS cuda cuda_runtime IF BLT_ENABLE_CUDA)
@@ -1125,7 +1202,7 @@ macro(blt_export_tpl_targets)
             endif ()
         endif()
     endforeach()
-endmacro()
+endfunction(blt_export_tpl_targets)
 
 ##------------------------------------------------------------------------------
 ## blt_install_tpl_setups(DESTINATION <path relative to your install prefix>)
@@ -1137,7 +1214,9 @@ endmacro()
 ## libraries.
 ## 
 ##------------------------------------------------------------------------------
-macro(blt_install_tpl_setups)
+function(blt_install_tpl_setups)
+    set(multiValuedArgs)
+    set(options)
     set(singleValuedArgs DESTINATION)
     cmake_parse_arguments(arg
          "${options}" "${singleValuedArgs}" "${multiValuedArgs}" ${ARGN})
@@ -1146,13 +1225,14 @@ macro(blt_install_tpl_setups)
         message(FATAL_ERROR "DESTINATION is a required parameter for the blt_install_tpl_setups macro.")
     endif()
 
-    if(_BLT_EXPORT_TPL_TARGETS)
+    get_property(_blt_tpl_targets_exported GLOBAL PROPERTY _BLT_EXPORT_TPL_TARGETS)
+    if(_blt_tpl_targets_exported)
         message(FATAL_ERROR "TPL targets have already been exported using blt_export_tpl_targets.  
                              TPL libraries cannot be both exported and installed.")
     endif()
     # Set the variable indicating that TPL libraries will have their config files installed 
     # to guard against users simultaneously exporting and installing flexible TPL targets.
-    set(_BLT_INSTALL_TPL_SETUPS TRUE)
+    set_property(GLOBAL PROPERTY _BLT_INSTALL_TPL_SETUPS TRUE)
 
     # SetupThirdPartyTargetsDownstream.cmake will include the third-party library config
     # files if necessary.  Installing this into the project's cmake directory enables
@@ -1187,7 +1267,7 @@ macro(blt_install_tpl_setups)
                 DESTINATION ${arg_DESTINATION}/thirdparty)
     endforeach()
 
-endmacro()
+endfunction(blt_install_tpl_setups)
 
 ##------------------------------------------------------------------------------
 ## blt_check_code_compiles(CODE_COMPILES <variable>
@@ -1209,7 +1289,7 @@ endmacro()
 ##
 ## DEPENDS_ON Optional parameter for a list of additional dependencies
 ##------------------------------------------------------------------------------
-macro(blt_check_code_compiles)
+function(blt_check_code_compiles)
 
     set(options)
     set(singleValueArgs CODE_COMPILES VERBOSE_OUTPUT )
@@ -1241,11 +1321,17 @@ macro(blt_check_code_compiles)
     string(RANDOM LENGTH 5 _rand)
     set(_fname ${CMAKE_CURRENT_BINARY_DIR}/_bltCheckCompiles${_rand}.cpp)
     file(WRITE ${_fname} "${arg_SOURCE_STRING}")
+    # A normal variable from an earlier call would hide try_compile's cache result (CMP0126)
+    unset(${arg_CODE_COMPILES})
+    set(_std_args)
+    if(CMAKE_CXX_STANDARD)
+        set(_std_args CXX_STANDARD ${CMAKE_CXX_STANDARD})
+    endif()
     if(NOT DEFINED arg_DEPENDS_ON)
         try_compile(${arg_CODE_COMPILES}
                 ${CMAKE_CURRENT_BINARY_DIR}/CMakeTmp
                 SOURCES ${_fname}
-                CXX_STANDARD ${CMAKE_CXX_STANDARD}
+                ${_std_args}
                 OUTPUT_VARIABLE _res)
     else()
 
@@ -1261,13 +1347,13 @@ macro(blt_check_code_compiles)
                 endif()
             endforeach()
         else()
-            set(_deps {arg_DEPENDS_ON})
+            set(_deps ${arg_DEPENDS_ON})
         endif()
 
         try_compile(${arg_CODE_COMPILES}
                 ${CMAKE_CURRENT_BINARY_DIR}/CMakeTmp
                 SOURCES ${_fname}
-                CXX_STANDARD ${CMAKE_CXX_STANDARD}
+                ${_std_args}
                 LINK_LIBRARIES ${_deps}
                 OUTPUT_VARIABLE _res)
     endif()
@@ -1287,4 +1373,5 @@ macro(blt_check_code_compiles)
     unset(_fname)
     unset(_res)
 
-endmacro(blt_check_code_compiles)
+    _blt_return_outputs(${arg_CODE_COMPILES})
+endfunction(blt_check_code_compiles)

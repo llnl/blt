@@ -24,7 +24,7 @@ endif()
 ##
 ## Creates a build target for invoking doxygen to generate docs
 ##------------------------------------------------------------------------------
-macro(blt_add_doxygen_target)
+function(blt_add_doxygen_target)
     set(_doxygen_options)
     set(_doxygen_single_value_args TARGET)
     set(_doxygen_multi_value_args)
@@ -58,7 +58,7 @@ macro(blt_add_doxygen_target)
     install(DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/html" 
             DESTINATION docs/doxygen/${arg_TARGET} OPTIONAL)
 
-endmacro(blt_add_doxygen_target)
+endfunction(blt_add_doxygen_target)
 
 
 ##------------------------------------------------------------------------------
@@ -69,7 +69,7 @@ endmacro(blt_add_doxygen_target)
 ##
 ## Creates a build target for invoking sphinx to generate docs
 ##------------------------------------------------------------------------------
-macro(blt_add_sphinx_target)
+function(blt_add_sphinx_target)
     set(_sphinx_options)
     set(_sphinx_single_value_args
         TARGET
@@ -149,4 +149,4 @@ macro(blt_add_sphinx_target)
     install(DIRECTORY "${_sphinx_html_dir}" 
             DESTINATION "docs/sphinx/${arg_TARGET}" OPTIONAL)
 
-endmacro(blt_add_sphinx_target)
+endfunction(blt_add_sphinx_target)
