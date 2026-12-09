@@ -124,12 +124,13 @@ for path in "${LIBS[@]}"; do
   pushd "$dir" > /dev/null
   "$LLVM_PATH/llvm-ar" x "../$lib"
   popd > /dev/null
+  # Remove copied library
+  rm -f "$lib"
 done
 
 # Remove duplicates if they exist
 awk -i inplace '!seen[$0]++' "$object_file_list" || true
 
-rm -f *.a
 "$LLVM_PATH/clang++" \
     -r -no-hip-rt -fgpu-rdc --hip-link \
     $ARCH_FLAGS \
