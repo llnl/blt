@@ -620,7 +620,6 @@ macro(blt_add_executable)
     endif()
     if(_blt_rdc_target AND NOT _use_early_rdc)
         target_link_libraries(${arg_NAME} PRIVATE ${_blt_rdc_target})
-        add_dependencies(${arg_NAME} ${_blt_rdc_target})
     endif()
     
     # Transform the existing RDC archive if requested.
@@ -641,10 +640,10 @@ macro(blt_add_executable)
 
     if(BLT_ENABLE_HIP AND _use_early_rdc)
         list(APPEND _blt_lib_targets  ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_rdc ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc)
-        list(APPEND _blt_exec_targets  ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_rdc ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc)
+        list(APPEND _blt_exec_targets ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_rdc ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc)
     elseif(_blt_rdc_target)
         list(APPEND _blt_lib_targets  ${_blt_rdc_target})
-        list(APPEND _blt_exec_targets  ${_blt_rdc_target})
+        list(APPEND _blt_exec_targets ${_blt_rdc_target})
     endif()
 
     string(TOUPPER ${arg_NAME} _blt_exe_uppercase_name)
