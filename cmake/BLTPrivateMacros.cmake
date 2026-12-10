@@ -402,6 +402,9 @@ endmacro(blt_setup_hip_target)
 ##                            OBJECT     <TRUE if the base is an OBJECT library>
 ##                            EARLY_RDC  <TRUE if this archive is an erdc.sh input>
 ##                            OUT_TARGET <variable receiving the archive target>)
+##
+## When EARLY_RDC is TRUE, the archive also inherits the base target's interface
+## include directories and compile definitions for its own compilation.
 ##------------------------------------------------------------------------------
 function(blt_create_hip_rdc_archive)
     set(options)
@@ -443,10 +446,10 @@ endfunction(blt_create_hip_rdc_archive)
 ##                                INTERFACE   <TRUE if NAME is an INTERFACE library>
 ##                                EXTRA_ARCHIVES <extra archives added to the erdc.sh command line>)
 ##
-##   - Runs erdc.sh on RDC_TARGET to produce a single "uber" object.
+##   - Runs erdc.sh on RDC_TARGET and any extra input archives to produce one object.
 ##   - <NAME><SUFFIX>_erdc is a static library containing the "uber" object,
-##     with LINKER_LANGUAGE set to CXX, and is linked from NAME so consumers
-##     receive machine code for the device instead of LLVM IR bitcode.
+##     with LINKER_LANGUAGE set to CXX. NAME links it with INTERFACE scope when
+##     NAME is an INTERFACE library, and PUBLIC scope otherwise.
 ##
 ## The table below describes the input archive and the archive created here:
 ##
@@ -475,10 +478,10 @@ endfunction(blt_create_hip_rdc_archive)
 ## EXAMPLES:
 ##
 ## blt_setup_hip_early_rdc_target(NAME foo
-##                                RDC_TARGET foo_rdc)
+##                                RDC_TARGET ${foo_rdc_target})
 ##                                
 ## blt_setup_hip_early_rdc_target(NAME bar
-##                                RDC_TARGET bar_rdc
+##                                RDC_TARGET ${bar_rdc_target}
 ##                                EXTRA_ARCHIVES ${BAZ_DIR}/lib/libbaz.a)
 ##------------------------------------------------------------------------------
 macro(blt_setup_hip_early_rdc_target)
@@ -545,8 +548,8 @@ macro(blt_setup_hip_early_rdc_target)
         list(APPEND _erdc_extra_inputs "$<TARGET_FILE:${_tgt}>")
     endforeach()
 
-    # The erdc.sh script will take a static library and produce uber.o; we will use that as the source
-    # for the <NAME><SUFFIX>_erdc target
+    # erdc.sh combines the RDC input and any extra archives into the object
+    # used to build <NAME><SUFFIX>_erdc.
     set(_erdc_output_obj "${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc.o")
     file(RELATIVE_PATH _erdc_rel_binary_dir "${CMAKE_BINARY_DIR}" "${_erdc_build_dir}")
 
@@ -571,8 +574,8 @@ macro(blt_setup_hip_early_rdc_target)
     set_target_properties(${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc PROPERTIES LINKER_LANGUAGE CXX)
     
 
-    # Propagate the generated archive to base target consumers. The uber.o emitted
-    # by erdc.sh contains machine code for the host and machine code for the device.
+    # Link the generated archive to the base target. The object emitted by
+    # erdc.sh contains machine code for the host and device.
     if(${arg_INTERFACE})
         target_link_libraries(${arg_NAME} INTERFACE ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc)
     else()

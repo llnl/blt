@@ -148,42 +148,42 @@ endmacro(blt_register_library)
 ##
 ## Adds a library target, called <libname>, to be built from the given sources.
 ##
-## HIP Early RDC behavior:
-## - When RDC_SOURCES is non-empty and EARLY_RDC is FALSE:
-##   * A static lib <libname><suffix>_rdc is built from RDC_SOURCES (or all SOURCES by default)
-##     with -fgpu-rdc and configured with DEPENDS_ON/INCLUDES.
+## HIP RDC behavior (when BLT_ENABLE_HIP is ON):
+## - When RDC_SOURCES is set and EARLY_RDC is FALSE:
+##   * A static lib <libname><suffix>_rdc is built from RDC_SOURCES (or all SOURCES
+##     when RDC_SOURCES is ALL) with -fgpu-rdc and configured with DEPENDS_ON/INCLUDES.
 ##   * The base target links <libname><suffix>_rdc transitively.
 ## - When EARLY_RDC is TRUE and RDC_SOURCES is provided as a non-empty strict subset:
 ##   * A static lib <libname><suffix>_rdc is built from RDC_SOURCES with -fgpu-rdc.
-##   * erdc.sh is run on the <libname><suffix>_rdc archive to produce uber.o which is
-##   * added to a new archive, <libname><suffix>_erdc.
-##   * The base target links <libname><suffix>_erdc transitively. The generated
-##     <libname><suffix>_erdc archive replaces the input archive because uber.o contains
-##     machine code for the host and machine code for the device.
-## - When EARLY_RDC is TRUE and RDC_SOURCES is omitted or equals all SOURCES ("full-RDC"):
-##   * The base target is an INTERFACE library. A private archive is built from
-##     SOURCES for erdc.sh, but is not propagated to consumers.
-##   * erdc.sh consumes that private archive to produce uber.o, creating only
+##   * erdc.sh runs on that archive to produce an object in
 ##     <libname><suffix>_erdc.
+##   * The base target links <libname><suffix>_erdc transitively. The generated
+##     <libname><suffix>_erdc archive replaces the input archive because its object contains
+##     machine code for the host and machine code for the device.
+## - When EARLY_RDC is TRUE and RDC_SOURCES is omitted or selects all SOURCES ("full-RDC"):
+##   * The base target is an INTERFACE library. An <libname><suffix>_rdc archive
+##     is built from SOURCES for erdc.sh, but is not propagated to consumers.
+##   * erdc.sh consumes that archive to produce <libname><suffix>_erdc.
 ##   * The base target links <libname><suffix>_erdc transitively, so consumers do not
 ##     receive both the input archive and the generated <libname><suffix>_erdc archive.
 ##
 ## Exported variables for downstream use (uppercase <LIBNAME>):
-## - <LIBNAME>_TARGETS: base + optional early RDC targets
-##   * Full-RDC: [<libname>, <libname><suffix>_erdc]
-##   * Partial-RDC: [<libname>, <libname><suffix>_rdc, <libname><suffix>_erdc]
+## - <LIBNAME>_TARGETS: base plus exposed auxiliary targets
+##   * No RDC: [<libname>]
+##   * RDC without EARLY_RDC: [<libname>, <libname><suffix>_rdc]
+##   * Partial EARLY_RDC: [<libname>, <libname><suffix>_rdc, <libname><suffix>_erdc]
+##   * Full EARLY_RDC: [<libname>, <libname><suffix>_erdc]; the input archive is private
 ## - <LIBNAME>_INTERFACE_TARGETS: subset of INTERFACE libraries (the base is INTERFACE
 ##   for header-only libraries or when all sources are assigned to RDC)
 ## - <LIBNAME>_NONINTERFACE_TARGETS: subset of STATIC/SHARED/OBJECT targets
-## - <LIBNAME>_RDC_TARGET:
-##   * Full-RDC: resolves to the private <libname><suffix>_rdc input archive
-##   * Partial-RDC: resolves to <libname><suffix>_rdc
+## - <LIBNAME>_RDC_TARGET: resolves to <libname><suffix>_rdc when created (including
+##   the private input archive for full EARLY_RDC), otherwise to <libname>
 ## - <LIBNAME>_ERDC_TARGET: resolves to <libname><suffix>_erdc when EARLY_RDC artifacts are created,
-##   otherwise resolves to <libname>.
+##   otherwise to <libname>
 ##
 ## Notes:
 ## - Header-only libraries remain INTERFACE and do not participate in EARLY_RDC.
-## - EARLY_RDC_* options are effective only when BLT_ENABLE_HIP=ON.
+## - RDC_SOURCES and EARLY_RDC are effective only when BLT_ENABLE_HIP is ON.
 ##------------------------------------------------------------------------------
 macro(blt_add_library)
 
@@ -433,10 +433,11 @@ macro(blt_add_library)
     endif()
 
     # Provide variables describing the created library targets for downstream use.
-    # - <UPPERCASE_NAME>_TARGETS: all created targets (base + optional early RDC targets)
+    # - <UPPERCASE_NAME>_TARGETS: base plus exposed RDC and early RDC targets
     # - <UPPERCASE_NAME>_INTERFACE_TARGETS: subset of targets that are INTERFACE libraries
     # - <UPPERCASE_NAME>_NONINTERFACE_TARGETS: subset of targets that are non-INTERFACE (STATIC/SHARED/OBJECT)
-    # - <UPPERCASE_NAME>_RDC_TARGET and <UPPERCASE_NAME>_ERDC_TARGET: if early RDC was created
+    # - <UPPERCASE_NAME>_RDC_TARGET and <UPPERCASE_NAME>_ERDC_TARGET: generated targets,
+    #   or the base target when the corresponding archive was not created
     # Full early RDC keeps the input archive private; all other auxiliary
     # targets are exposed and are non-interface libraries.
     set(_blt_aux_targets)
@@ -465,7 +466,7 @@ macro(blt_add_library)
     set(${_blt_uppercase_name}_INTERFACE_TARGETS ${_blt_interface_targets})
     set(${_blt_uppercase_name}_NONINTERFACE_TARGETS ${_blt_noninterface_targets})
 
-    # Provide direct refs for each created target
+    # Provide direct refs for RDC and early RDC targets, falling back to the base.
     if(BLT_ENABLE_HIP AND _use_early_rdc)
         set(${_blt_uppercase_name}_RDC_TARGET  ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_rdc)
         set(${_blt_uppercase_name}_ERDC_TARGET ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc)
@@ -495,23 +496,28 @@ endmacro(blt_add_library)
 ##
 ## Adds an executable target, called <name>, to be built from the given sources.
 ##
-## HIP Early RDC behavior:
-## - RDC (and EARLY_RDC) is only supported for the "partial-RDC" case where RDC_SOURCES
+## HIP RDC behavior (when BLT_ENABLE_HIP is ON):
+## - RDC (and EARLY_RDC) is supported for the "partial-RDC" case where RDC_SOURCES
 ##   is a non-empty strict subset of SOURCES:
 ##   * A static lib <name><suffix>_rdc is built from RDC_SOURCES with -fgpu-rdc.
-##   * When EARLY_RDC is TRUE, erdc.sh is run on the <name><suffix>_rdc archive to produce uber.o,
-##     creating <name><suffix>_erdc and linking it transitively from the base executable.
-##   * The base executable's non-RDC sources are compiled without -fgpu-rdc; its final
-##     link remains configured for HIP RDC.
+##   * Without EARLY_RDC, the executable links that archive and compiles its own
+##     HIP sources with -fgpu-rdc.
+##   * With EARLY_RDC, erdc.sh produces <name><suffix>_erdc from the RDC archive.
+##     The executable links <name><suffix>_erdc and compiles its non-RDC sources
+##     without -fgpu-rdc.
+##   * The final executable link is configured for HIP RDC in either mode.
 ## - "Full-RDC" executables (all SOURCES requiring RDC) are not supported by this
 ##   macro; at least one non-RDC compilation unit is assumed to exist.
 ##
 ## Exported variables for downstream use (uppercase <EXECNAME>):
-## - <EXECNAME>_TARGETS: base executable + optional early RDC library targets
-##   * Partial-RDC: [<name>, <name><suffix>_rdc, <name><suffix>_erdc]
+## - <EXECNAME>_TARGETS: base executable plus generated RDC library targets
+##   * No RDC: [<name>]
+##   * RDC without EARLY_RDC: [<name>, <name><suffix>_rdc]
+##   * EARLY_RDC: [<name>, <name><suffix>_rdc, <name><suffix>_erdc]
 ## - <EXECNAME>_EXEC_TARGETS: the executable target(s) (currently just <name>)
 ## - <EXECNAME>_LIB_TARGETS: any associated library targets created by this macro
-##   * Partial-RDC: [<name><suffix>_rdc, <name><suffix>_erdc]
+##   * RDC without EARLY_RDC: [<name><suffix>_rdc]
+##   * EARLY_RDC: [<name><suffix>_rdc, <name><suffix>_erdc]
 ##------------------------------------------------------------------------------
 macro(blt_add_executable)
 
@@ -557,7 +563,7 @@ macro(blt_add_executable)
         endforeach()
 
         if(NOT _normal_sources)
-             # set to rdc 
+             # Keep the executable source list nonempty when no normal sources remain.
              set(_target_sources ${_rdc_sources})
         else()
              set(_target_sources ${_normal_sources})
@@ -632,7 +638,7 @@ macro(blt_add_executable)
     endif()
 
     # Provide variables describing the created executable and any associated library targets.
-    # - <UPPERCASE_NAME>_TARGETS: all created targets (base executable + optional early RDC targets)
+    # - <UPPERCASE_NAME>_TARGETS: base executable plus generated RDC library targets
     # - <UPPERCASE_NAME>_EXEC_TARGETS: executable target(s) (currently just the base executable)
     # - <UPPERCASE_NAME>_LIB_TARGETS: any library targets created by this macro (e.g. early RDC libs)
     set(_blt_exec_targets ${arg_NAME})
