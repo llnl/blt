@@ -398,7 +398,6 @@ endmacro(blt_setup_hip_target)
 ##                                DEPENDS_ON  <dependency list for HIP build>
 ##                                INCLUDES    <include directories for HIP build>
 ##                                HEADERS     <headers associated with RDC_SOURCES>
-##                                SUFFIX      <suffix for generated targets; default: BLT_EARLY_RDC_SUFFIX or "">
 ##                                OBJECT      <TRUE if NAME is an OBJECT library, otherwise FALSE>
 ##                                FULL_RDC    <TRUE when all HIP sources in NAME require RDC; RDC_SOURCES/HEADERS are ignored>
 ##                                EXTRA_ARCHIVES <extra archives added to the erdc.sh command line>)
@@ -455,12 +454,13 @@ endmacro(blt_setup_hip_target)
 ##                                RDC_SOURCES ${foo_SOURCES})
 ##                                
 ## blt_setup_hip_early_rdc_target(NAME bar
+##                                RDC_SOURCES ${bar_SOURCES}
 ##                                EXTRA_ARCHIVES ${BAZ_DIR}/lib/libbaz.a)
 ##------------------------------------------------------------------------------
 macro(blt_setup_hip_early_rdc_target)
 
     set(options)
-    set(singleValueArgs NAME SUFFIX OBJECT INTERFACE)
+    set(singleValueArgs NAME OBJECT INTERFACE)
     set(multiValueArgs RDC_SOURCES DEPENDS_ON INCLUDES HEADERS EXTRA_ARCHIVES)
 
     cmake_parse_arguments(arg "${options}" "${singleValueArgs}" "${multiValueArgs}" ${ARGN})

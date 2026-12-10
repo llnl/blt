@@ -241,10 +241,10 @@ macro(blt_add_library)
         set(_rdc_sources)
         set(_use_early_rdc FALSE)
         set(_use_rdc FALSE)
-        if(BLT_ENABLE_HIP AND (DEFINED arg_EARLY_RDC AND arg_EARLY_RDC))
+        if(BLT_ENABLE_HIP AND arg_EARLY_RDC)
             set(_use_early_rdc TRUE)
         endif()
-        if(BLT_ENABLE_HIP AND ((DEFINED arg_RDC_SOURCES AND arg_RDC_SOURCES) OR _use_early_rdc))
+        if(BLT_ENABLE_HIP AND (arg_RDC_SOURCES OR _use_early_rdc))
             set(_use_rdc TRUE)
         endif()
         if(_use_rdc)
@@ -255,9 +255,7 @@ macro(blt_add_library)
             else()
                 set(_rdc_sources ${arg_RDC_SOURCES})
             endif()
-            foreach(_s ${_rdc_sources})
-                list(REMOVE_ITEM _normal_sources ${_s})
-            endforeach()
+            list(REMOVE_ITEM _normal_sources ${_rdc_sources})
         endif()
 
         # Flag when all sources are assigned to EARLY_RDC
@@ -270,21 +268,17 @@ macro(blt_add_library)
         # implementation detail of the generated erdc archive and must not also be
         # linked by consumers.
         set(_base_is_interface FALSE)
-        if(_normal_sources)
-            add_library( ${arg_NAME} ${_lib_type} ${_normal_sources} ${arg_HEADERS} )
-        else()
-            # All sources assigned to RDC (and not EARLY_RDC): avoid compiling everything twice by
-            # making the base an INTERFACE library that links to <name><suffix>_rdc.
-            if(_use_rdc OR _use_early_rdc)
-                set(_base_is_interface TRUE)
-                if( ${CMAKE_VERSION} VERSION_GREATER_EQUAL "3.19.0" )
-                    add_library( ${arg_NAME} INTERFACE ${arg_HEADERS} )
-                else()
-                    add_library( ${arg_NAME} INTERFACE )
-                endif()
+        if(_use_rdc OR _use_early_rdc)
+            # Avoid compiling everything twice by making the base an INTERFACE library
+            # that links either <name><suffix>_erdc or <name><suffix>_rdc
+            set(_base_is_interface TRUE)
+            if( ${CMAKE_VERSION} VERSION_GREATER_EQUAL "3.19.0" )
+                add_library( ${arg_NAME} INTERFACE ${arg_HEADERS} )
             else()
-                add_library( ${arg_NAME} ${_lib_type} ${arg_SOURCES} ${arg_HEADERS} )
+                add_library( ${arg_NAME} INTERFACE )
             endif()
+        else()
+            add_library( ${arg_NAME} ${_lib_type} ${_normal_sources} ${arg_HEADERS} )
         endif()
 
         if (BLT_ENABLE_CUDA)
@@ -338,11 +332,6 @@ macro(blt_add_library)
     blt_setup_target(NAME       ${arg_NAME}
                      DEPENDS_ON ${arg_DEPENDS_ON}
                      OBJECT     ${_blt_object})
-    # Full EARLY_RDC libraries use the private rdc target created below as the
-    # erdc.sh input, so there is no base archive to compile with -fgpu-rdc here.
-    if(_erdc_full AND NOT _base_is_interface)
-        target_compile_options(${arg_NAME} PRIVATE $<$<COMPILE_LANGUAGE:HIP>:-fgpu-rdc>)
-    endif()
     set(arg_OBJECT ${_arg_object})
     unset(_blt_object)
 
@@ -425,7 +414,6 @@ macro(blt_add_library)
             INCLUDES    ${arg_INCLUDES}
             RDC_SOURCES ${_rdc_sources}
             HEADERS     ${arg_HEADERS}
-            SUFFIX      ${BLT_EARLY_RDC_SUFFIX}
             OBJECT      ${arg_OBJECT}
             INTERFACE   ${_base_is_interface})
     endif()
@@ -669,7 +657,6 @@ macro(blt_add_executable)
             INCLUDES    ${arg_INCLUDES}
             RDC_SOURCES ${_rdc_sources}
             HEADERS     ${arg_HEADERS}
-            SUFFIX      ${BLT_EARLY_RDC_SUFFIX}
             OBJECT      FALSE
             INTERFACE   FALSE)
     endif()
