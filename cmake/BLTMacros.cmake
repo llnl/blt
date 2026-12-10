@@ -427,10 +427,7 @@ macro(blt_add_library)
             HEADERS     ${arg_HEADERS}
             SUFFIX      ${BLT_EARLY_RDC_SUFFIX}
             OBJECT      ${arg_OBJECT}
-            INTERFACE   ${_base_is_interface}
-            # A full-RDC library has an interface base target and therefore uses
-            # the private rdc archive path in blt_setup_hip_early_rdc_target().
-            FULL_RDC    FALSE)
+            INTERFACE   ${_base_is_interface})
     endif()
 
     if ( arg_OUTPUT_DIR )

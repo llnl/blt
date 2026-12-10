@@ -452,16 +452,15 @@ endmacro(blt_setup_hip_target)
 ## EXAMPLES:
 ##
 ## blt_setup_hip_early_rdc_target(NAME foo
-##                                FULL_RDC TRUE)
+##                                RDC_SOURCES ${foo_SOURCES})
 ##                                
 ## blt_setup_hip_early_rdc_target(NAME bar
-##                                FULL_RDC TRUE
 ##                                EXTRA_ARCHIVES ${BAZ_DIR}/lib/libbaz.a)
 ##------------------------------------------------------------------------------
 macro(blt_setup_hip_early_rdc_target)
 
     set(options)
-    set(singleValueArgs NAME SUFFIX OBJECT INTERFACE FULL_RDC)
+    set(singleValueArgs NAME SUFFIX OBJECT INTERFACE)
     set(multiValueArgs RDC_SOURCES DEPENDS_ON INCLUDES HEADERS EXTRA_ARCHIVES)
 
     cmake_parse_arguments(arg "${options}" "${singleValueArgs}" "${multiValueArgs}" ${ARGN})
@@ -469,19 +468,8 @@ macro(blt_setup_hip_early_rdc_target)
     if(NOT DEFINED arg_NAME)
         message(FATAL_ERROR "blt_setup_hip_early_rdc_target requires NAME")
     endif()
-    if(NOT DEFINED arg_RDC_SOURCES AND NOT arg_FULL_RDC)
-        message(FATAL_ERROR "blt_setup_hip_early_rdc_target requires RDC_SOURCES unless FULL_RDC is set to TRUE")
-    endif()
 
-    if(NOT DEFINED arg_SUFFIX)
-        if(DEFINED BLT_EARLY_RDC_SUFFIX)
-            set(arg_SUFFIX "${BLT_EARLY_RDC_SUFFIX}")
-        else()
-            set(arg_SUFFIX "")
-        endif()
-    endif()
-    message(STATUS "[BLT] Configuring HIP early RDC for '${arg_NAME}' with suffix '${arg_SUFFIX}'")
-
+    message(STATUS "[BLT] Configuring HIP early RDC for '${arg_NAME}' with suffix '${BLT_EARLY_RDC_SUFFIX}'")
 
     # Determine ROCm Arch flags
     # ARCH_FLAGS from CMAKE_HIP_ARCHITECTURES
@@ -503,85 +491,55 @@ macro(blt_setup_hip_early_rdc_target)
 
     # the call to blt_setup* will override arg_NAME, remember it for later use
     set(_erdc_arg_name ${arg_NAME} )
-    if(NOT arg_FULL_RDC)
-        # Create <NAME><SUFFIX>_rdc library from RDC_SOURCES and compile with -fgpu-rdc
-        set(_rdc_library "${arg_NAME}${arg_SUFFIX}_rdc")
-        add_library( ${_rdc_library} STATIC ${arg_RDC_SOURCES} ${arg_HEADERS})
-        blt_setup_target(NAME ${_rdc_library}
-                         DEPENDS_ON ${arg_DEPENDS_ON}
-                         OBJECT ${arg_OBJECT})
-        blt_setup_hip_target(NAME ${_rdc_library} SOURCES ${arg_RDC_SOURCES} DEPENDS_ON ${arg_DEPENDS_ON})
-        target_include_directories(${_rdc_library} PUBLIC ${arg_INCLUDES})
-        target_compile_options(${_rdc_library} PRIVATE $<$<COMPILE_LANGUAGE:HIP>:-fgpu-rdc>)
-    else()
-        # FULL_RDC: compile base target with -fgpu-rdc and use its archive as input to erdc.sh
-        target_include_directories(${arg_NAME} PUBLIC ${arg_INCLUDES})
-        target_compile_options(${arg_NAME} PRIVATE $<$<COMPILE_LANGUAGE:HIP>:-fgpu-rdc>)
-    endif()
+
+    # Create <NAME><SUFFIX>_rdc library from RDC_SOURCES and compile with -fgpu-rdc
+    set(_rdc_library "${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_rdc")
+    add_library( ${_rdc_library} STATIC ${arg_RDC_SOURCES} ${arg_HEADERS})
+    blt_setup_target(NAME ${_rdc_library}
+                     DEPENDS_ON ${arg_DEPENDS_ON}
+                     OBJECT ${arg_OBJECT})
+    blt_setup_hip_target(NAME ${_rdc_library} SOURCES ${arg_RDC_SOURCES} DEPENDS_ON ${arg_DEPENDS_ON})
+    target_include_directories(${_rdc_library} PUBLIC ${arg_INCLUDES})
+    target_compile_options(${_rdc_library} PRIVATE $<$<COMPILE_LANGUAGE:HIP>:-fgpu-rdc>)
+
     # restore arg_NAME to what it was before the above calls
     set(arg_NAME ${_erdc_arg_name})
 
-    if(NOT arg_FULL_RDC)
-        # _rdc_library is private to the EARLY-RDC transformation, but its
-        # sources must see the same usage requirements as the public base target.
-        # Use generator expressions so requirements added after this macro call
-        # (for example, feature compile definitions) are also reflected here.
-        target_include_directories(${_rdc_library} PRIVATE
-            $<TARGET_PROPERTY:${arg_NAME},INTERFACE_INCLUDE_DIRECTORIES>)
-        target_compile_definitions(${_rdc_library} PRIVATE
-            $<TARGET_PROPERTY:${arg_NAME},INTERFACE_COMPILE_DEFINITIONS>)
-    endif()
+    # _rdc_library is private to the EARLY-RDC transformation, but its
+    # sources must see the same usage requirements as the public base target.
+    # Use generator expressions so requirements added after this macro call
+    # (for example, feature compile definitions) are also reflected here.
+    target_include_directories(${_rdc_library} PRIVATE
+        $<TARGET_PROPERTY:${arg_NAME},INTERFACE_INCLUDE_DIRECTORIES>)
+    target_compile_definitions(${_rdc_library} PRIVATE
+        $<TARGET_PROPERTY:${arg_NAME},INTERFACE_COMPILE_DEFINITIONS>)
 
-    if(NOT arg_FULL_RDC)
-        # add _rdc_library as a dependency to arg_NAME, to ensure it gets built
-        add_dependencies(${arg_NAME} ${_rdc_library})
-    endif()
-    
     # Paths
     set(_erdc_build_dir "${CMAKE_CURRENT_BINARY_DIR}/${arg_NAME}_erdc")
     file(MAKE_DIRECTORY "${_erdc_build_dir}")
 
-    # Select erdc input: <NAME><SUFFIX>_rdc (partial) or base target archive (full)
-    if(arg_FULL_RDC)
-        set(_erdc_input "$<TARGET_FILE:${arg_NAME}>")
-        set(_erdc_input_depends ${arg_NAME})
-    else()
-        set(_erdc_input "$<TARGET_FILE:${_rdc_library}>")
-        set(_erdc_input_depends ${_rdc_library})
-    endif()
+    set(_erdc_input "$<TARGET_FILE:${_rdc_library}>")
+    set(_erdc_input_depends ${_rdc_library})
 
     # Add extra input archives to erdc.sh from DEPENDS_ON.
-    # If a dependency exposes an "*${arg_SUFFIX}_rdc" target in its link interface, include it.
+    # If a dependency exposes an "*${BLT_EARLY_RDC_SUFFIX}_rdc" target in its link interface, include it.
     set(_erdc_extra_input_targets)
     foreach(_dep ${arg_DEPENDS_ON})
         if(TARGET ${_dep})
             get_target_property(_dep_iface_libs ${_dep} INTERFACE_LINK_LIBRARIES)
             if(_dep_iface_libs)
-                set(_has_erdc_library FALSE)
                 foreach(_iface ${_dep_iface_libs})
-                    if(TARGET ${_iface} AND "${_iface}" MATCHES "${arg_SUFFIX}_erdc$")
-                        set(_has_erdc_library TRUE)
-                        break()
+                    if(TARGET ${_iface} AND "${_iface}" MATCHES "${BLT_EARLY_RDC_SUFFIX}_rdc$")
+                        list(APPEND _erdc_extra_input_targets ${_iface})
                     endif()
                 endforeach()
-
-                if(NOT _has_erdc_library)
-                    foreach(_iface ${_dep_iface_libs})
-                        if(TARGET ${_iface} AND "${_iface}" MATCHES "${arg_SUFFIX}_rdc$")
-                            list(APPEND _erdc_extra_input_targets ${_iface})
-                        endif()
-                    endforeach()
-                endif()
             endif()
         endif()
     endforeach()
 
     if(_erdc_extra_input_targets)
         list(REMOVE_DUPLICATES _erdc_extra_input_targets)
-        if(NOT arg_FULL_RDC)
-            list(REMOVE_ITEM _erdc_extra_input_targets ${_rdc_library})
-        endif()
-        list(REMOVE_ITEM _erdc_extra_input_targets ${arg_NAME})
+        list(REMOVE_ITEM _erdc_extra_input_targets ${arg_NAME} ${_rdc_library})
     endif()
 
     set(_erdc_extra_inputs ${arg_EXTRA_ARCHIVES})
@@ -591,7 +549,7 @@ macro(blt_setup_hip_early_rdc_target)
 
     # The erdc.sh script will take a static library and produce uber.o; we will use that as the source
     # for the <NAME><SUFFIX>_erdc target
-    set(_erdc_output_obj "${arg_NAME}${arg_SUFFIX}_erdc.o")
+    set(_erdc_output_obj "${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc.o")
     file(RELATIVE_PATH _erdc_rel_binary_dir "${CMAKE_BINARY_DIR}" "${_erdc_build_dir}")
 
     message(STATUS "[BLT] Early RDC build dir='${_erdc_build_dir}' input='${_erdc_input}' output='${_erdc_output_obj}'")
@@ -603,24 +561,24 @@ macro(blt_setup_hip_early_rdc_target)
             ${BLT_ROOT_DIR}/scripts/erdc.sh ${_erdc_input} ${_erdc_extra_inputs}
             -t ${_erdc_build_dir}/tmp --keep-temp -o ${_erdc_build_dir}/${_erdc_output_obj}
         OUTPUT ${_erdc_build_dir}/${_erdc_output_obj}
-        DEPENDS ${_erdc_input_depends} ${_erdc_extra_input_targets}
+        DEPENDS ${_erdc_input_depends} ${_erdc_input} ${_erdc_extra_input_targets}
         WORKING_DIRECTORY ${_erdc_build_dir}
         COMMENT "Generating HIP early RDC object ${_erdc_rel_binary_dir}/${_erdc_output_obj}"
     )
     
     # Create a static library target containing the generated early RDC object file
-    add_library(${arg_NAME}${arg_SUFFIX}_erdc STATIC ${_erdc_build_dir}/${_erdc_output_obj})
+    add_library(${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc STATIC ${_erdc_build_dir}/${_erdc_output_obj})
 
     # add C++ as the linker language for <NAME><SUFFIX>_erdc, HIP linking has already happened
-    set_target_properties(${arg_NAME}${arg_SUFFIX}_erdc PROPERTIES LINKER_LANGUAGE CXX)
+    set_target_properties(${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc PROPERTIES LINKER_LANGUAGE CXX)
     
 
     # Propagate the generated archive to base target consumers. The uber.o emitted
     # by erdc.sh contains machine code for the host and machine code for the device.
     if(${arg_INTERFACE})
-        target_link_libraries(${arg_NAME} INTERFACE ${arg_NAME}${arg_SUFFIX}_erdc)
+        target_link_libraries(${arg_NAME} INTERFACE ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc)
     else()
-        target_link_libraries(${arg_NAME} PUBLIC ${arg_NAME}${arg_SUFFIX}_erdc)
+        target_link_libraries(${arg_NAME} PUBLIC ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc)
     endif()
 
 endmacro(blt_setup_hip_early_rdc_target)
