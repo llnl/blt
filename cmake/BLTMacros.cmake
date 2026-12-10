@@ -433,6 +433,30 @@ macro(blt_add_library)
             FULL_RDC    FALSE)
     endif()
 
+    if ( arg_OUTPUT_DIR )
+        if(BLT_ENABLE_HIP AND _use_early_rdc)
+            set_target_properties(${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_rdc PROPERTIES
+                ARCHIVE_OUTPUT_DIRECTORY "${arg_OUTPUT_DIR}")
+            set_target_properties(${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc PROPERTIES
+                ARCHIVE_OUTPUT_DIRECTORY "${arg_OUTPUT_DIR}")
+        elseif(_blt_rdc_target)
+            set_target_properties(${_blt_rdc_target} PROPERTIES
+                ARCHIVE_OUTPUT_DIRECTORY "${arg_OUTPUT_DIR}")
+        endif()
+    endif()
+
+    if ( arg_OUTPUT_NAME )
+        if(BLT_ENABLE_HIP AND _use_early_rdc)
+            set_target_properties(${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_rdc PROPERTIES
+                OUTPUT_NAME "${arg_OUTPUT_NAME}${BLT_EARLY_RDC_SUFFIX}_rdc")
+            set_target_properties(${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc PROPERTIES
+                OUTPUT_NAME "${arg_OUTPUT_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc")
+        elseif(_blt_rdc_target)
+            set_target_properties(${_blt_rdc_target} PROPERTIES
+                OUTPUT_NAME "${arg_OUTPUT_NAME}${BLT_EARLY_RDC_SUFFIX}_rdc")
+        endif()
+    endif()
+
     # Provide variables describing the created library targets for downstream use.
     # - <UPPERCASE_NAME>_TARGETS: all created targets (base + optional early RDC targets)
     # - <UPPERCASE_NAME>_INTERFACE_TARGETS: subset of targets that are INTERFACE libraries
@@ -704,7 +728,7 @@ macro(blt_add_executable)
     # (dlls and exes) must live in the same dir
     # so we do not set runtime_output_dir in this case
     if ( arg_OUTPUT_DIR AND NOT (WIN32 AND BUILD_SHARED_LIBS) )
-           set_target_properties(${arg_NAME} PROPERTIES
+        set_target_properties(${arg_NAME} PROPERTIES
            RUNTIME_OUTPUT_DIRECTORY ${arg_OUTPUT_DIR} )
     endif()
 

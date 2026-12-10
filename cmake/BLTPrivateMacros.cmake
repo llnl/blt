@@ -591,19 +591,25 @@ macro(blt_setup_hip_early_rdc_target)
 
     # The erdc.sh script will take a static library and produce uber.o; we will use that as the source
     # for the <NAME><SUFFIX>_erdc target
-    set(_erdc_output_obj "${_erdc_build_dir}/uber.o")
+    set(_erdc_output_obj "${arg_NAME}${arg_SUFFIX}_erdc.o")
+    file(RELATIVE_PATH _erdc_rel_binary_dir "${CMAKE_BINARY_DIR}" "${_erdc_build_dir}")
+
     message(STATUS "[BLT] Early RDC build dir='${_erdc_build_dir}' input='${_erdc_input}' output='${_erdc_output_obj}'")
+    message(STATUS "[BLT] Early RDC ROCm path='${ROCM_PATH}' arch flags='${_erdc_arch_flags}'")
 
     add_custom_command(
-        COMMAND ${CMAKE_COMMAND} -E env ROCM_PATH=${ROCM_PATH} ARCH_FLAGS="${_erdc_arch_flags}" bash ${BLT_ROOT_DIR}/scripts/erdc.sh ${_erdc_input} ${_erdc_extra_inputs} -t ${_erdc_build_dir}/tmp --keep-temp --verbose -o ${_erdc_output_obj}
-        OUTPUT ${_erdc_output_obj}
+        COMMAND ${CMAKE_COMMAND} -E env
+            ROCM_PATH=${ROCM_PATH} ARCH_FLAGS="${_erdc_arch_flags}"
+            ${BLT_ROOT_DIR}/scripts/erdc.sh ${_erdc_input} ${_erdc_extra_inputs}
+            -t ${_erdc_build_dir}/tmp --keep-temp -o ${_erdc_build_dir}/${_erdc_output_obj}
+        OUTPUT ${_erdc_build_dir}/${_erdc_output_obj}
         DEPENDS ${_erdc_input_depends} ${_erdc_extra_input_targets}
         WORKING_DIRECTORY ${_erdc_build_dir}
-        COMMENT "EARLY RDC: generate early RDC archive for ${arg_NAME}, calling ${BLT_ROOT_DIR}/scripts/erdc.sh ${_erdc_input} \n\t with ROCM_PATH=${ROCM_PATH}, ARCH_FLAGS=${_erdc_arch_flags}"
+        COMMENT "Generating HIP early RDC object ${_erdc_rel_binary_dir}/${_erdc_output_obj}"
     )
     
-    # Create a static library target containing the generated uber.o
-    add_library(${arg_NAME}${arg_SUFFIX}_erdc STATIC ${_erdc_output_obj})
+    # Create a static library target containing the generated early RDC object file
+    add_library(${arg_NAME}${arg_SUFFIX}_erdc STATIC ${_erdc_build_dir}/${_erdc_output_obj})
 
     # add C++ as the linker language for <NAME><SUFFIX>_erdc, HIP linking has already happened
     set_target_properties(${arg_NAME}${arg_SUFFIX}_erdc PROPERTIES LINKER_LANGUAGE CXX)
