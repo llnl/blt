@@ -268,7 +268,9 @@ macro(blt_add_library)
         # implementation detail of the generated erdc archive and must not also be
         # linked by consumers.
         set(_base_is_interface FALSE)
-        if(_use_rdc OR _use_early_rdc)
+        if (_normal_sources)
+            add_library( ${arg_NAME} ${_lib_type} ${_normal_sources} ${arg_HEADERS} )
+        else()
             # Avoid compiling everything twice by making the base an INTERFACE library
             # that links either <name><suffix>_erdc or <name><suffix>_rdc
             set(_base_is_interface TRUE)
@@ -277,8 +279,6 @@ macro(blt_add_library)
             else()
                 add_library( ${arg_NAME} INTERFACE )
             endif()
-        else()
-            add_library( ${arg_NAME} ${_lib_type} ${_normal_sources} ${arg_HEADERS} )
         endif()
 
         if (BLT_ENABLE_CUDA)
