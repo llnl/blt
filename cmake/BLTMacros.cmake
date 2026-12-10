@@ -641,24 +641,22 @@ macro(blt_add_executable)
     # - <UPPERCASE_NAME>_TARGETS: base executable plus generated RDC library targets
     # - <UPPERCASE_NAME>_EXEC_TARGETS: executable target(s) (currently just the base executable)
     # - <UPPERCASE_NAME>_LIB_TARGETS: any library targets created by this macro (e.g. early RDC libs)
-    set(_blt_exec_targets ${arg_NAME})
     set(_blt_lib_targets)
 
     if(BLT_ENABLE_HIP AND _use_early_rdc)
-        list(APPEND _blt_lib_targets  ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_rdc ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc)
-        list(APPEND _blt_exec_targets ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_rdc ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc)
+        list(APPEND _blt_lib_targets ${_blt_rdc_target} ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc)
     elseif(_blt_rdc_target)
-        list(APPEND _blt_lib_targets  ${_blt_rdc_target})
-        list(APPEND _blt_exec_targets ${_blt_rdc_target})
+        list(APPEND _blt_lib_targets ${_blt_rdc_target})
     endif()
 
+    set(_blt_exec_targets ${arg_NAME} ${_blt_lib_targets})
     string(TOUPPER ${arg_NAME} _blt_exe_uppercase_name)
     set(${_blt_exe_uppercase_name}_TARGETS      ${_blt_exec_targets})
     set(${_blt_exe_uppercase_name}_EXEC_TARGETS ${arg_NAME})
     set(${_blt_exe_uppercase_name}_LIB_TARGETS  ${_blt_lib_targets})
     
     # add any generated libraries as a dependency to the executable
-    foreach(tgt ${${_blt_exe_uppercase_name}_LIB_TARGETS})
+    foreach(tgt ${_blt_lib_targets})
         add_dependencies(${arg_NAME} ${tgt})
     endforeach()
 
