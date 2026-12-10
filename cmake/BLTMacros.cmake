@@ -419,26 +419,24 @@ macro(blt_add_library)
     endif()
 
     if ( arg_OUTPUT_DIR )
-        if(BLT_ENABLE_HIP AND _use_early_rdc)
-            set_target_properties(${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_rdc PROPERTIES
-                ARCHIVE_OUTPUT_DIRECTORY "${arg_OUTPUT_DIR}")
-            set_target_properties(${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc PROPERTIES
-                ARCHIVE_OUTPUT_DIRECTORY "${arg_OUTPUT_DIR}")
-        elseif(_blt_rdc_target)
+        if(_blt_rdc_target)
             set_target_properties(${_blt_rdc_target} PROPERTIES
+                ARCHIVE_OUTPUT_DIRECTORY "${arg_OUTPUT_DIR}")
+        endif()
+        if(BLT_ENABLE_HIP AND _use_early_rdc)
+            set_target_properties(${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc PROPERTIES
                 ARCHIVE_OUTPUT_DIRECTORY "${arg_OUTPUT_DIR}")
         endif()
     endif()
 
     if ( arg_OUTPUT_NAME )
-        if(BLT_ENABLE_HIP AND _use_early_rdc)
-            set_target_properties(${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_rdc PROPERTIES
-                OUTPUT_NAME "${arg_OUTPUT_NAME}${BLT_EARLY_RDC_SUFFIX}_rdc")
-            set_target_properties(${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc PROPERTIES
-                OUTPUT_NAME "${arg_OUTPUT_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc")
-        elseif(_blt_rdc_target)
+        if(_blt_rdc_target)
             set_target_properties(${_blt_rdc_target} PROPERTIES
                 OUTPUT_NAME "${arg_OUTPUT_NAME}${BLT_EARLY_RDC_SUFFIX}_rdc")
+        endif()
+        if(BLT_ENABLE_HIP AND _use_early_rdc)
+            set_target_properties(${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc PROPERTIES
+                OUTPUT_NAME "${arg_OUTPUT_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc")
         endif()
     endif()
 
@@ -447,39 +445,30 @@ macro(blt_add_library)
     # - <UPPERCASE_NAME>_INTERFACE_TARGETS: subset of targets that are INTERFACE libraries
     # - <UPPERCASE_NAME>_NONINTERFACE_TARGETS: subset of targets that are non-INTERFACE (STATIC/SHARED/OBJECT)
     # - <UPPERCASE_NAME>_RDC_TARGET and <UPPERCASE_NAME>_ERDC_TARGET: if early RDC was created
-    set(_blt_created_lib_targets ${arg_NAME})
+    # Full early RDC keeps the input archive private; all other auxiliary
+    # targets are exposed and are non-interface libraries.
+    set(_blt_aux_targets)
     if(BLT_ENABLE_HIP AND _use_early_rdc)
-        if(_erdc_full)
-            list(APPEND _blt_created_lib_targets ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc)
-        else()
-            list(APPEND _blt_created_lib_targets ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_rdc
-                                                 ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc)
+        if(NOT _erdc_full)
+            list(APPEND _blt_aux_targets ${_blt_rdc_target})
         endif()
+        list(APPEND _blt_aux_targets ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc)
     elseif(_blt_rdc_target)
-        list(APPEND _blt_created_lib_targets ${_blt_rdc_target})
+        list(APPEND _blt_aux_targets ${_blt_rdc_target})
     endif()
+
+    set(_blt_created_lib_targets ${arg_NAME} ${_blt_aux_targets})
     string(TOUPPER ${arg_NAME} _blt_uppercase_name)
     
     set(${_blt_uppercase_name}_TARGETS ${_blt_created_lib_targets})
 
     # Classify targets into interface vs non-interface
-    set(_blt_interface_targets)
-    set(_blt_noninterface_targets)
     if(_base_is_interface)
-        list(APPEND _blt_interface_targets ${arg_NAME})
+        set(_blt_interface_targets ${arg_NAME})
+        set(_blt_noninterface_targets ${_blt_aux_targets})
     else()
-        list(APPEND _blt_noninterface_targets ${arg_NAME})
-    endif()
-    if(BLT_ENABLE_HIP AND _use_early_rdc)
-        # Early RDC targets are STATIC libraries
-        if(_erdc_full)
-            list(APPEND _blt_noninterface_targets ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc)
-        else()
-            list(APPEND _blt_noninterface_targets ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_rdc
-                                                  ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc)
-        endif()
-    elseif(_blt_rdc_target)
-        list(APPEND _blt_noninterface_targets ${_blt_rdc_target})
+        set(_blt_interface_targets)
+        set(_blt_noninterface_targets ${arg_NAME} ${_blt_aux_targets})
     endif()
     set(${_blt_uppercase_name}_INTERFACE_TARGETS ${_blt_interface_targets})
     set(${_blt_uppercase_name}_NONINTERFACE_TARGETS ${_blt_noninterface_targets})
