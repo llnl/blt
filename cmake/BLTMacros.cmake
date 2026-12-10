@@ -172,7 +172,8 @@ endmacro(blt_register_library)
 ## - <LIBNAME>_TARGETS: base + optional early RDC targets
 ##   * Full-RDC: [<libname>, <libname><suffix>_erdc]
 ##   * Partial-RDC: [<libname>, <libname><suffix>_rdc, <libname><suffix>_erdc]
-## - <LIBNAME>_INTERFACE_TARGETS: subset of INTERFACE libraries (base may be INTERFACE only for header-only libs)
+## - <LIBNAME>_INTERFACE_TARGETS: subset of INTERFACE libraries (the base is INTERFACE
+##   for header-only libraries or when all sources are assigned to RDC)
 ## - <LIBNAME>_NONINTERFACE_TARGETS: subset of STATIC/SHARED/OBJECT targets
 ## - <LIBNAME>_RDC_TARGET:
 ##   * Full-RDC: resolves to the private <libname><suffix>_rdc input archive
@@ -466,13 +467,13 @@ macro(blt_add_library)
 
     # Provide direct refs for each created target
     if(BLT_ENABLE_HIP AND _use_early_rdc)
-        set(${_blt_uppercase_name}_RDC_TARGET   ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_rdc)
+        set(${_blt_uppercase_name}_RDC_TARGET  ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_rdc)
         set(${_blt_uppercase_name}_ERDC_TARGET ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc)
     elseif(_blt_rdc_target)
-        set(${_blt_uppercase_name}_RDC_TARGET   ${_blt_rdc_target})
+        set(${_blt_uppercase_name}_RDC_TARGET  ${_blt_rdc_target})
         set(${_blt_uppercase_name}_ERDC_TARGET ${arg_NAME})
     else()
-        set(${_blt_uppercase_name}_RDC_TARGET   ${arg_NAME})
+        set(${_blt_uppercase_name}_RDC_TARGET  ${arg_NAME})
         set(${_blt_uppercase_name}_ERDC_TARGET ${arg_NAME})
     endif()
 
