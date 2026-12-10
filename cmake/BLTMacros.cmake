@@ -335,22 +335,22 @@ macro(blt_add_library)
     set(arg_OBJECT ${_arg_object})
     unset(_blt_object)
 
-    # If RDC is enabled without EARLY_RDC, create the rdc archive target and link it transitively.
+    # Create the RDC archive once, whether it will be linked directly or used
+    # as input to the early RDC transformation.
     set(_blt_rdc_target)
-    if(_use_rdc AND NOT _use_early_rdc AND _rdc_sources)
-        # blt_setup_target() and blt_setup_hip_target() are macros that use the same
-        # cmake_parse_arguments() prefix ("arg") and can overwrite arg_NAME.
-        # Save/restore the base target name so we don't accidentally link the rdc
-        # target to itself.
-        set(_blt_base_target_name ${arg_NAME})
-        set(_blt_rdc_target ${_blt_base_target_name}${BLT_EARLY_RDC_SUFFIX}_rdc)
-        add_library(${_blt_rdc_target} STATIC ${_rdc_sources} ${arg_HEADERS})
-        blt_setup_target(NAME       ${_blt_rdc_target}
-                         DEPENDS_ON ${arg_DEPENDS_ON}
-                         OBJECT     ${arg_OBJECT})
-        blt_setup_hip_target(NAME ${_blt_rdc_target} SOURCES ${_rdc_sources} DEPENDS_ON ${arg_DEPENDS_ON})
-        target_compile_options(${_blt_rdc_target} PRIVATE $<$<COMPILE_LANGUAGE:HIP>:-fgpu-rdc>)
-        set(arg_NAME ${_blt_base_target_name})
+    if(_use_rdc AND _rdc_sources)
+        blt_create_hip_rdc_archive(
+            NAME       ${arg_NAME}
+            RDC_SOURCES ${_rdc_sources}
+            HEADERS    ${arg_HEADERS}
+            DEPENDS_ON ${arg_DEPENDS_ON}
+            INCLUDES   ${arg_INCLUDES}
+            DEFINES    ${arg_DEFINES}
+            OBJECT     ${arg_OBJECT}
+            EARLY_RDC  ${_use_early_rdc}
+            OUT_TARGET _blt_rdc_target)
+    endif()
+    if(_blt_rdc_target AND NOT _use_early_rdc)
         if(_base_is_interface)
             target_link_libraries(${arg_NAME} INTERFACE ${_blt_rdc_target})
         else()
@@ -364,9 +364,6 @@ macro(blt_add_library)
         else()
             target_include_directories(${arg_NAME} PUBLIC ${arg_INCLUDES})
         endif()
-        if(_blt_rdc_target)
-            target_include_directories(${_blt_rdc_target} PUBLIC ${arg_INCLUDES})
-        endif()
     endif()
 
     if ( arg_DEFINES )
@@ -374,9 +371,6 @@ macro(blt_add_library)
             target_compile_definitions(${arg_NAME} INTERFACE ${arg_DEFINES})
         else()
             target_compile_definitions(${arg_NAME} PUBLIC ${arg_DEFINES})
-        endif()
-        if(_blt_rdc_target)
-            target_compile_definitions(${_blt_rdc_target} PUBLIC ${arg_DEFINES})
         endif()
     endif()
 
@@ -406,15 +400,12 @@ macro(blt_add_library)
         blt_clean_target(TARGET ${arg_NAME})
     endif()
 
-    # Create early RDC archive and imported target if requested
+    # Transform the existing RDC archive if requested.
     if( BLT_ENABLE_HIP AND _use_early_rdc )
         blt_setup_hip_early_rdc_target(
             NAME        ${arg_NAME}
+            RDC_TARGET  ${_blt_rdc_target}
             DEPENDS_ON  ${arg_DEPENDS_ON}
-            INCLUDES    ${arg_INCLUDES}
-            RDC_SOURCES ${_rdc_sources}
-            HEADERS     ${arg_HEADERS}
-            OBJECT      ${arg_OBJECT}
             INTERFACE   ${_base_is_interface})
     endif()
 
@@ -568,7 +559,7 @@ macro(blt_add_executable)
              # set to rdc 
              set(_target_sources ${_rdc_sources})
         else()
-           set(_target_sources ${_normal_sources})
+             set(_target_sources ${_normal_sources})
         endif()
     endif()
 
@@ -603,8 +594,8 @@ macro(blt_add_executable)
                      OBJECT     FALSE)
     
     # Configure the final executable for HIP RDC linking.  In the partial
-    # EARLY_RDC case, normal sources must remain non-RDC; the _blt_rdc_target
-    # receives -fgpu-rdc below in blt_setup_hip_early_rdc_target().
+    # EARLY_RDC case, normal sources must remain non-RDC; the RDC archive
+    # receives -fgpu-rdc in blt_create_hip_rdc_archive().
     if (BLT_ENABLE_HIP AND _use_rdc)
         set(_blt_exe_target_name ${arg_NAME})
         if (NOT (_use_early_rdc AND _rdc_sources AND _normal_sources))
@@ -614,39 +605,29 @@ macro(blt_add_executable)
         set_target_properties(${_blt_exe_target_name} PROPERTIES LINKER_LANGUAGE HIP)
     endif()
     set(_blt_rdc_target)
-    if(BLT_ENABLE_HIP AND _use_rdc AND NOT _use_early_rdc AND _rdc_sources)
-        # blt_setup_target() and blt_setup_hip_target() are macros that use the same
-        # cmake_parse_arguments() prefix ("arg") and can overwrite arg_NAME.
-        # Save/restore the executable name so we don't accidentally link the rdc
-        # target to itself.
-        set(_blt_exe_target_name ${arg_NAME})
-        set(_blt_rdc_target ${_blt_exe_target_name}${BLT_EARLY_RDC_SUFFIX}_rdc)
-        add_library(${_blt_rdc_target} STATIC ${_rdc_sources} ${arg_HEADERS})
-        blt_setup_target(NAME       ${_blt_rdc_target}
-                         DEPENDS_ON ${arg_DEPENDS_ON}
-                         OBJECT     FALSE)
-        blt_setup_hip_target(NAME ${_blt_rdc_target} SOURCES ${_rdc_sources} DEPENDS_ON ${arg_DEPENDS_ON})
-        target_compile_options(${_blt_rdc_target} PRIVATE $<$<COMPILE_LANGUAGE:HIP>:-fgpu-rdc>)
-        if(arg_INCLUDES)
-            target_include_directories(${_blt_rdc_target} PUBLIC ${arg_INCLUDES})
-        endif()
-        if(arg_DEFINES)
-            target_compile_definitions(${_blt_rdc_target} PUBLIC ${arg_DEFINES})
-        endif()
-        set(arg_NAME ${_blt_exe_target_name})
+    if(BLT_ENABLE_HIP AND _use_rdc AND (_rdc_sources OR _use_early_rdc))
+        blt_create_hip_rdc_archive(
+            NAME       ${arg_NAME}
+            RDC_SOURCES ${_rdc_sources}
+            HEADERS    ${arg_HEADERS}
+            DEPENDS_ON ${arg_DEPENDS_ON}
+            INCLUDES   ${arg_INCLUDES}
+            DEFINES    ${arg_DEFINES}
+            OBJECT     FALSE
+            EARLY_RDC  ${_use_early_rdc}
+            OUT_TARGET _blt_rdc_target)
+    endif()
+    if(_blt_rdc_target AND NOT _use_early_rdc)
         target_link_libraries(${arg_NAME} PRIVATE ${_blt_rdc_target})
         add_dependencies(${arg_NAME} ${_blt_rdc_target})
     endif()
     
-    # Create early RDC archive and imported target if requested
+    # Transform the existing RDC archive if requested.
     if( BLT_ENABLE_HIP AND _use_early_rdc )
         blt_setup_hip_early_rdc_target(
             NAME        ${arg_NAME}
+            RDC_TARGET  ${_blt_rdc_target}
             DEPENDS_ON  ${arg_DEPENDS_ON}
-            INCLUDES    ${arg_INCLUDES}
-            RDC_SOURCES ${_rdc_sources}
-            HEADERS     ${arg_HEADERS}
-            OBJECT      FALSE
             INTERFACE   FALSE)
     endif()
 
