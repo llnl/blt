@@ -136,21 +136,60 @@ endmacro(blt_register_library)
 ##                  HEADERS      [header1 [header2 ...]]
 ##                  INCLUDES     [dir1 [dir2 ...]]
 ##                  DEFINES      [define1 [define2 ...]]
-##                  DEPENDS_ON   [dep1 ...] 
+##                  DEPENDS_ON   [dep1 ...]
 ##                  OUTPUT_NAME  [name]
 ##                  OUTPUT_DIR   [dir]
 ##                  SHARED       [TRUE | FALSE]
 ##                  OBJECT       [TRUE | FALSE]
 ##                  CLEAR_PREFIX [TRUE | FALSE]
-##                  FOLDER       [name])
+##                  FOLDER       [name]
+##                  RDC_SOURCES  [src1 [src2 ...]]        (HIP-only)
+##                  EARLY_RDC    [TRUE | FALSE]           (HIP-only))
 ##
 ## Adds a library target, called <libname>, to be built from the given sources.
+##
+## HIP RDC behavior (when BLT_ENABLE_HIP is ON):
+## - When RDC_SOURCES is set and EARLY_RDC is FALSE:
+##   * A static lib <libname><suffix>_rdc is built from RDC_SOURCES (or all SOURCES
+##     when RDC_SOURCES is ALL) with -fgpu-rdc and configured with DEPENDS_ON/INCLUDES.
+##   * The base target links <libname><suffix>_rdc transitively.
+## - When EARLY_RDC is TRUE and RDC_SOURCES is provided as a non-empty strict subset:
+##   * A static lib <libname><suffix>_rdc is built from RDC_SOURCES with -fgpu-rdc.
+##   * erdc.sh runs on that archive to produce an object in
+##     <libname><suffix>_erdc.
+##   * The base target links <libname><suffix>_erdc transitively. The generated
+##     <libname><suffix>_erdc archive replaces the input archive because its object contains
+##     machine code for the host and machine code for the device.
+## - When EARLY_RDC is TRUE and RDC_SOURCES is omitted or selects all SOURCES ("full-RDC"):
+##   * The base target is an INTERFACE library. An <libname><suffix>_rdc archive
+##     is built from SOURCES for erdc.sh, but is not propagated to consumers.
+##   * erdc.sh consumes that archive to produce <libname><suffix>_erdc.
+##   * The base target links <libname><suffix>_erdc transitively, so consumers do not
+##     receive both the input archive and the generated <libname><suffix>_erdc archive.
+##
+## Exported variables for downstream use (uppercase <LIBNAME>):
+## - <LIBNAME>_TARGETS: base plus exposed auxiliary targets
+##   * No RDC: [<libname>]
+##   * RDC without EARLY_RDC: [<libname>, <libname><suffix>_rdc]
+##   * Partial EARLY_RDC: [<libname>, <libname><suffix>_rdc, <libname><suffix>_erdc]
+##   * Full EARLY_RDC: [<libname>, <libname><suffix>_erdc]; the input archive is private
+## - <LIBNAME>_INTERFACE_TARGETS: subset of INTERFACE libraries (the base is INTERFACE
+##   for header-only libraries or when all sources are assigned to RDC)
+## - <LIBNAME>_NONINTERFACE_TARGETS: subset of STATIC/SHARED/OBJECT targets
+## - <LIBNAME>_RDC_TARGET: resolves to <libname><suffix>_rdc when created (including
+##   the private input archive for full EARLY_RDC), otherwise to <libname>
+## - <LIBNAME>_ERDC_TARGET: resolves to <libname><suffix>_erdc when EARLY_RDC artifacts are created,
+##   otherwise to <libname>
+##
+## Notes:
+## - Header-only libraries remain INTERFACE and do not participate in EARLY_RDC.
+## - RDC_SOURCES and EARLY_RDC are effective only when BLT_ENABLE_HIP is ON.
 ##------------------------------------------------------------------------------
 macro(blt_add_library)
 
     set(options)
-    set(singleValueArgs NAME OUTPUT_NAME OUTPUT_DIR SHARED OBJECT CLEAR_PREFIX FOLDER)
-    set(multiValueArgs SOURCES HEADERS INCLUDES DEFINES DEPENDS_ON)
+    set(singleValueArgs NAME OUTPUT_NAME OUTPUT_DIR SHARED OBJECT CLEAR_PREFIX FOLDER EARLY_RDC)
+    set(multiValueArgs SOURCES HEADERS INCLUDES DEFINES DEPENDS_ON RDC_SOURCES)
 
     # parse the arguments
     cmake_parse_arguments(arg
@@ -196,7 +235,52 @@ macro(blt_add_library)
             set(_lib_type "STATIC")
         endif()
 
-        add_library( ${arg_NAME} ${_lib_type} ${arg_SOURCES} ${arg_HEADERS} )
+        # HIP RDC / EARLY_RDC partitioning:
+        # - RDC sources are compiled into <name><suffix>_rdc with -fgpu-rdc
+        # - When EARLY_RDC is enabled, those same sources are used to generate <name><suffix>_erdc via erdc.sh
+        set(_normal_sources ${arg_SOURCES})
+        set(_rdc_sources)
+        set(_use_early_rdc FALSE)
+        set(_use_rdc FALSE)
+        if(BLT_ENABLE_HIP AND arg_EARLY_RDC)
+            set(_use_early_rdc TRUE)
+        endif()
+        if(BLT_ENABLE_HIP AND (arg_RDC_SOURCES OR _use_early_rdc))
+            set(_use_rdc TRUE)
+        endif()
+        if(_use_rdc)
+            if(NOT arg_RDC_SOURCES AND _use_early_rdc)
+                set(_rdc_sources ${arg_SOURCES})
+            elseif("${arg_RDC_SOURCES}" STREQUAL "ALL")
+                set(_rdc_sources ${arg_SOURCES})
+            else()
+                set(_rdc_sources ${arg_RDC_SOURCES})
+            endif()
+            list(REMOVE_ITEM _normal_sources ${_rdc_sources})
+        endif()
+
+        # Flag when all sources are assigned to EARLY_RDC
+        set(_erdc_full FALSE)
+        if(_use_early_rdc AND _rdc_sources AND NOT _normal_sources)
+            set(_erdc_full TRUE)
+        endif()
+
+        # Create the public base target.  For full EARLY_RDC, the rdc archive is an
+        # implementation detail of the generated erdc archive and must not also be
+        # linked by consumers.
+        set(_base_is_interface FALSE)
+        if (_normal_sources)
+            add_library( ${arg_NAME} ${_lib_type} ${_normal_sources} ${arg_HEADERS} )
+        else()
+            # Avoid compiling everything twice by making the base an INTERFACE library
+            # that links either <name><suffix>_erdc or <name><suffix>_rdc
+            set(_base_is_interface TRUE)
+            if( ${CMAKE_VERSION} VERSION_GREATER_EQUAL "3.19.0" )
+                add_library( ${arg_NAME} INTERFACE ${arg_HEADERS} )
+            else()
+                add_library( ${arg_NAME} INTERFACE )
+            endif()
+        endif()
 
         if (BLT_ENABLE_CUDA)
             blt_setup_cuda_target(
@@ -205,17 +289,18 @@ macro(blt_add_library)
                 DEPENDS_ON   ${arg_DEPENDS_ON}
                 LIBRARY_TYPE ${_lib_type})
         endif()
-
-        if(BLT_ENABLE_HIP)
+        
+        if(BLT_ENABLE_HIP AND _normal_sources)
             blt_setup_hip_target(
                 NAME         ${arg_NAME}
-                SOURCES      ${arg_SOURCES}
+                SOURCES      ${_normal_sources}
                 DEPENDS_ON   ${arg_DEPENDS_ON})
         endif()
     else()
         #
         #  Header-only library support
         #
+        set(_base_is_interface TRUE)
         if( ${CMAKE_VERSION} VERSION_GREATER_EQUAL "3.19.0" )
             # Adding headers here allows them to show up in IDE projects but is not
             # necessary for building
@@ -240,13 +325,54 @@ macro(blt_add_library)
         target_include_directories(${arg_NAME} PRIVATE ${CMAKE_Fortran_MODULE_DIRECTORY})
     endif()
 
-    blt_setup_target( NAME       ${arg_NAME}
-                      DEPENDS_ON ${arg_DEPENDS_ON} 
-                      OBJECT     ${arg_OBJECT})
+    # Create the RDC archive once, whether it will be linked directly or used
+    # as input to the early RDC transformation.
+    set(_blt_rdc_target)
+    if(_use_rdc AND _rdc_sources)
+        blt_create_hip_rdc_archive(
+            NAME       ${arg_NAME}
+            RDC_SOURCES ${_rdc_sources}
+            HEADERS    ${arg_HEADERS}
+            DEPENDS_ON ${arg_DEPENDS_ON}
+            INCLUDES   ${arg_INCLUDES}
+            DEFINES    ${arg_DEFINES}
+            OBJECT     ${arg_OBJECT}
+            EARLY_RDC  ${_use_early_rdc}
+            OUT_TARGET _blt_rdc_target)
+    endif()
+
+    # Transform the existing RDC archive if requested.
+    if( BLT_ENABLE_HIP AND _use_early_rdc )
+        blt_setup_hip_early_rdc_target(
+            NAME        ${arg_NAME}
+            RDC_TARGET  ${_blt_rdc_target}
+            DEPENDS_ON  ${arg_DEPENDS_ON}
+            INTERFACE   ${_base_is_interface})
+    endif()
+
+    # Finish setting up base target
+    # This is after _erdc/_rdc target creation to avoid linker ordering issues
+    set(_blt_object FALSE)
+    set(_arg_object ${arg_OBJECT})
+    if(DEFINED arg_OBJECT AND arg_OBJECT AND NOT _base_is_interface)
+        set(_blt_object TRUE)
+    endif()
+    blt_setup_target(NAME       ${arg_NAME}
+                     DEPENDS_ON ${arg_DEPENDS_ON}
+                     OBJECT     ${_blt_object})
+    set(arg_OBJECT ${_arg_object})
+    unset(_blt_object)
+
+    if(_blt_rdc_target AND NOT _use_early_rdc)
+        if(_base_is_interface)
+            target_link_libraries(${arg_NAME} INTERFACE ${_blt_rdc_target})
+        else()
+            target_link_libraries(${arg_NAME} PUBLIC ${_blt_rdc_target})
+        endif()
+    endif()
 
     if ( arg_INCLUDES )
-        if (NOT arg_SOURCES )
-            # Header only
+        if (_base_is_interface)
             target_include_directories(${arg_NAME} INTERFACE ${arg_INCLUDES})
         else()
             target_include_directories(${arg_NAME} PUBLIC ${arg_INCLUDES})
@@ -254,17 +380,37 @@ macro(blt_add_library)
     endif()
 
     if ( arg_DEFINES )
-        target_compile_definitions(${arg_NAME} PUBLIC ${arg_DEFINES})
+        if (_base_is_interface)
+            target_compile_definitions(${arg_NAME} INTERFACE ${arg_DEFINES})
+        else()
+            target_compile_definitions(${arg_NAME} PUBLIC ${arg_DEFINES})
+        endif()
     endif()
 
     if ( arg_OUTPUT_DIR )
         set_target_properties(${arg_NAME} PROPERTIES
             LIBRARY_OUTPUT_DIRECTORY ${arg_OUTPUT_DIR} )
+        if(_blt_rdc_target)
+            set_target_properties(${_blt_rdc_target} PROPERTIES
+                ARCHIVE_OUTPUT_DIRECTORY "${arg_OUTPUT_DIR}")
+        endif()
+        if(BLT_ENABLE_HIP AND _use_early_rdc)
+            set_target_properties(${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc PROPERTIES
+                ARCHIVE_OUTPUT_DIRECTORY "${arg_OUTPUT_DIR}")
+        endif()
     endif()
 
     if ( arg_OUTPUT_NAME )
         set_target_properties(${arg_NAME} PROPERTIES
             OUTPUT_NAME ${arg_OUTPUT_NAME} )
+        if(_blt_rdc_target)
+            set_target_properties(${_blt_rdc_target} PROPERTIES
+                OUTPUT_NAME "${arg_OUTPUT_NAME}${BLT_EARLY_RDC_SUFFIX}_rdc")
+        endif()
+        if(BLT_ENABLE_HIP AND _use_early_rdc)
+            set_target_properties(${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc PROPERTIES
+                OUTPUT_NAME "${arg_OUTPUT_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc")
+        endif()
     endif()
 
     if ( arg_CLEAR_PREFIX )
@@ -277,10 +423,56 @@ macro(blt_add_library)
         blt_set_target_folder(TARGET ${arg_NAME} FOLDER "${arg_FOLDER}")
     endif()
 
-    if ( arg_SOURCES )
+    if ( arg_SOURCES AND NOT _base_is_interface )
         # Don't clean header-only libraries because you would have to handle
         # the white-list of properties that are allowed
         blt_clean_target(TARGET ${arg_NAME})
+    endif()
+
+    # Provide variables describing the created library targets for downstream use.
+    # - <UPPERCASE_NAME>_TARGETS: base plus exposed RDC and early RDC targets
+    # - <UPPERCASE_NAME>_INTERFACE_TARGETS: subset of targets that are INTERFACE libraries
+    # - <UPPERCASE_NAME>_NONINTERFACE_TARGETS: subset of targets that are non-INTERFACE (STATIC/SHARED/OBJECT)
+    # - <UPPERCASE_NAME>_RDC_TARGET and <UPPERCASE_NAME>_ERDC_TARGET: generated targets,
+    #   or the base target when the corresponding archive was not created
+    # Full early RDC keeps the input archive private; all other auxiliary
+    # targets are exposed and are non-interface libraries.
+    set(_blt_aux_targets)
+    if(BLT_ENABLE_HIP AND _use_early_rdc)
+        if(NOT _erdc_full)
+            list(APPEND _blt_aux_targets ${_blt_rdc_target})
+        endif()
+        list(APPEND _blt_aux_targets ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc)
+    elseif(_blt_rdc_target)
+        list(APPEND _blt_aux_targets ${_blt_rdc_target})
+    endif()
+
+    set(_blt_created_lib_targets ${arg_NAME} ${_blt_aux_targets})
+    string(TOUPPER ${arg_NAME} _blt_uppercase_name)
+    
+    set(${_blt_uppercase_name}_TARGETS ${_blt_created_lib_targets})
+
+    # Classify targets into interface vs non-interface
+    if(_base_is_interface)
+        set(_blt_interface_targets ${arg_NAME})
+        set(_blt_noninterface_targets ${_blt_aux_targets})
+    else()
+        set(_blt_interface_targets)
+        set(_blt_noninterface_targets ${arg_NAME} ${_blt_aux_targets})
+    endif()
+    set(${_blt_uppercase_name}_INTERFACE_TARGETS ${_blt_interface_targets})
+    set(${_blt_uppercase_name}_NONINTERFACE_TARGETS ${_blt_noninterface_targets})
+
+    # Provide direct refs for RDC and early RDC targets, falling back to the base.
+    if(BLT_ENABLE_HIP AND _use_early_rdc)
+        set(${_blt_uppercase_name}_RDC_TARGET  ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_rdc)
+        set(${_blt_uppercase_name}_ERDC_TARGET ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc)
+    elseif(_blt_rdc_target)
+        set(${_blt_uppercase_name}_RDC_TARGET  ${_blt_rdc_target})
+        set(${_blt_uppercase_name}_ERDC_TARGET ${arg_NAME})
+    else()
+        set(${_blt_uppercase_name}_RDC_TARGET  ${arg_NAME})
+        set(${_blt_uppercase_name}_ERDC_TARGET ${arg_NAME})
     endif()
 
 endmacro(blt_add_library)
@@ -295,15 +487,40 @@ endmacro(blt_add_library)
 ##                     DEPENDS_ON  [dep1 [dep2 ...]]
 ##                     OUTPUT_DIR  [dir]
 ##                     OUTPUT_NAME [name]
-##                     FOLDER      [name])
+##                     FOLDER      [name]
+##                     RDC_SOURCES [src1 [src2 ...]]        (HIP-only)
+##                     EARLY_RDC   [TRUE | FALSE]           (HIP-only))
 ##
 ## Adds an executable target, called <name>, to be built from the given sources.
+##
+## HIP RDC behavior (when BLT_ENABLE_HIP is ON):
+## - RDC (and EARLY_RDC) is supported for the "partial-RDC" case where RDC_SOURCES
+##   is a non-empty strict subset of SOURCES:
+##   * A static lib <name><suffix>_rdc is built from RDC_SOURCES with -fgpu-rdc.
+##   * Without EARLY_RDC, the executable links that archive and compiles its own
+##     HIP sources with -fgpu-rdc.
+##   * With EARLY_RDC, erdc.sh produces <name><suffix>_erdc from the RDC archive.
+##     The executable links <name><suffix>_erdc and compiles its non-RDC sources
+##     without -fgpu-rdc.
+##   * The final executable link is configured for HIP RDC in either mode.
+## - "Full-RDC" executables (all SOURCES requiring RDC) are not supported by this
+##   macro; at least one non-RDC compilation unit is assumed to exist.
+##
+## Exported variables for downstream use (uppercase <EXECNAME>):
+## - <EXECNAME>_TARGETS: base executable plus generated RDC library targets
+##   * No RDC: [<name>]
+##   * RDC without EARLY_RDC: [<name>, <name><suffix>_rdc]
+##   * EARLY_RDC: [<name>, <name><suffix>_rdc, <name><suffix>_erdc]
+## - <EXECNAME>_EXEC_TARGETS: the executable target(s) (currently just <name>)
+## - <EXECNAME>_LIB_TARGETS: any associated library targets created by this macro
+##   * RDC without EARLY_RDC: [<name><suffix>_rdc]
+##   * EARLY_RDC: [<name><suffix>_rdc, <name><suffix>_erdc]
 ##------------------------------------------------------------------------------
 macro(blt_add_executable)
 
     set(options )
-    set(singleValueArgs NAME OUTPUT_DIR OUTPUT_NAME FOLDER)
-    set(multiValueArgs HEADERS SOURCES INCLUDES DEFINES DEPENDS_ON)
+    set(singleValueArgs NAME OUTPUT_DIR OUTPUT_NAME FOLDER EARLY_RDC)
+    set(multiValueArgs HEADERS SOURCES INCLUDES DEFINES DEPENDS_ON RDC_SOURCES)
 
     # Parse the arguments to the macro
     cmake_parse_arguments(arg
@@ -318,7 +535,40 @@ macro(blt_add_executable)
         message(FATAL_ERROR "blt_add_executable(NAME ${arg_NAME} ...) given with no sources")
     endif()
 
-    add_executable( ${arg_NAME} ${arg_SOURCES} ${arg_HEADERS})
+    # Partition sources if RDC/EARLY_RDC is enabled (HIP-only).
+    # For executables we only support the partial-RDC case where RDC_SOURCES
+    # is a non-empty strict subset of SOURCES.
+    set(_normal_sources ${arg_SOURCES})
+    set(_target_sources ${_normal_sources})
+    set(_rdc_sources)
+    set(_use_early_rdc FALSE)
+    set(_use_rdc FALSE)
+    if(BLT_ENABLE_HIP AND (DEFINED arg_EARLY_RDC AND arg_EARLY_RDC))
+        set(_use_early_rdc TRUE)
+        set(_use_rdc TRUE)
+    endif()
+    if(BLT_ENABLE_HIP AND (DEFINED arg_RDC_SOURCES AND arg_RDC_SOURCES))
+        set(_use_rdc TRUE)
+    endif()
+
+
+    if(_use_rdc)
+        # Exclude RDC_SOURCES from normal sources
+        foreach(_s ${arg_RDC_SOURCES})
+            list(REMOVE_ITEM _normal_sources ${_s})
+            list(APPEND _rdc_sources ${_s})
+        endforeach()
+
+        if(NOT _normal_sources)
+             # Keep the executable source list nonempty when no normal sources remain.
+             set(_target_sources ${_rdc_sources})
+        else()
+             set(_target_sources ${_normal_sources})
+        endif()
+    endif()
+
+    # Create the base executable from the 'normal' sources
+    add_executable( ${arg_NAME} ${_target_sources} ${arg_HEADERS})
 
     if (BLT_ENABLE_CUDA)
         blt_setup_cuda_target(
@@ -330,7 +580,7 @@ macro(blt_add_executable)
     if(BLT_ENABLE_HIP)
         blt_setup_hip_target(
             NAME         ${arg_NAME}
-            SOURCES      ${arg_SOURCES}
+            SOURCES      ${_target_sources}
             DEPENDS_ON   ${arg_DEPENDS_ON})
     endif()
     
@@ -342,10 +592,70 @@ macro(blt_add_executable)
         set_target_properties( ${arg_NAME} PROPERTIES LINKER_LANGUAGE Fortran )
         target_include_directories(${arg_NAME} PRIVATE ${CMAKE_Fortran_MODULE_DIRECTORY})
     endif()
-       
+    
     blt_setup_target(NAME       ${arg_NAME}
-                     DEPENDS_ON ${arg_DEPENDS_ON} 
+                     DEPENDS_ON ${arg_DEPENDS_ON}
                      OBJECT     FALSE)
+    
+    # Configure the final executable for HIP RDC linking.  In the partial
+    # EARLY_RDC case, normal sources must remain non-RDC; the RDC archive
+    # receives -fgpu-rdc in blt_create_hip_rdc_archive().
+    if (BLT_ENABLE_HIP AND _use_rdc)
+        set(_blt_exe_target_name ${arg_NAME})
+        if (NOT (_use_early_rdc AND _rdc_sources AND _normal_sources))
+            target_compile_options(${_blt_exe_target_name} PRIVATE $<$<COMPILE_LANGUAGE:HIP>:-fgpu-rdc>)
+        endif()
+        target_link_options(${_blt_exe_target_name} PRIVATE -fgpu-rdc)
+        set_target_properties(${_blt_exe_target_name} PROPERTIES LINKER_LANGUAGE HIP)
+    endif()
+    set(_blt_rdc_target)
+    if(BLT_ENABLE_HIP AND _use_rdc AND (_rdc_sources OR _use_early_rdc))
+        blt_create_hip_rdc_archive(
+            NAME       ${arg_NAME}
+            RDC_SOURCES ${_rdc_sources}
+            HEADERS    ${arg_HEADERS}
+            DEPENDS_ON ${arg_DEPENDS_ON}
+            INCLUDES   ${arg_INCLUDES}
+            DEFINES    ${arg_DEFINES}
+            OBJECT     FALSE
+            EARLY_RDC  ${_use_early_rdc}
+            OUT_TARGET _blt_rdc_target)
+    endif()
+    if(_blt_rdc_target AND NOT _use_early_rdc)
+        target_link_libraries(${arg_NAME} PRIVATE ${_blt_rdc_target})
+    endif()
+    
+    # Transform the existing RDC archive if requested.
+    if( BLT_ENABLE_HIP AND _use_early_rdc )
+        blt_setup_hip_early_rdc_target(
+            NAME        ${arg_NAME}
+            RDC_TARGET  ${_blt_rdc_target}
+            DEPENDS_ON  ${arg_DEPENDS_ON}
+            INTERFACE   FALSE)
+    endif()
+
+    # Provide variables describing the created executable and any associated library targets.
+    # - <UPPERCASE_NAME>_TARGETS: base executable plus generated RDC library targets
+    # - <UPPERCASE_NAME>_EXEC_TARGETS: executable target(s) (currently just the base executable)
+    # - <UPPERCASE_NAME>_LIB_TARGETS: any library targets created by this macro (e.g. early RDC libs)
+    set(_blt_lib_targets)
+
+    if(BLT_ENABLE_HIP AND _use_early_rdc)
+        list(APPEND _blt_lib_targets ${_blt_rdc_target} ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc)
+    elseif(_blt_rdc_target)
+        list(APPEND _blt_lib_targets ${_blt_rdc_target})
+    endif()
+
+    set(_blt_exec_targets ${arg_NAME} ${_blt_lib_targets})
+    string(TOUPPER ${arg_NAME} _blt_exe_uppercase_name)
+    set(${_blt_exe_uppercase_name}_TARGETS      ${_blt_exec_targets})
+    set(${_blt_exe_uppercase_name}_EXEC_TARGETS ${arg_NAME})
+    set(${_blt_exe_uppercase_name}_LIB_TARGETS  ${_blt_lib_targets})
+    
+    # add any generated libraries as a dependency to the executable
+    foreach(tgt ${_blt_lib_targets})
+        add_dependencies(${arg_NAME} ${tgt})
+    endforeach()
 
     # Override the linker language with INTERFACE_BLT_LINKER_LANGUAGE_OVERRIDE, if applicable
     # Will have just been populated by blt_setup_target
@@ -373,7 +683,7 @@ macro(blt_add_executable)
     # (dlls and exes) must live in the same dir
     # so we do not set runtime_output_dir in this case
     if ( arg_OUTPUT_DIR AND NOT (WIN32 AND BUILD_SHARED_LIBS) )
-           set_target_properties(${arg_NAME} PROPERTIES
+        set_target_properties(${arg_NAME} PROPERTIES
            RUNTIME_OUTPUT_DIRECTORY ${arg_OUTPUT_DIR} )
     endif()
 
@@ -383,7 +693,6 @@ macro(blt_add_executable)
     endif()
 
     blt_clean_target(TARGET ${arg_NAME})
-
 endmacro(blt_add_executable)
 
 

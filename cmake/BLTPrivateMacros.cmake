@@ -392,6 +392,199 @@ macro(blt_setup_hip_target)
 endmacro(blt_setup_hip_target)
 
 
+##------------------------------------------------------------------------------
+## blt_create_hip_rdc_archive(NAME       <base target name>
+##                            RDC_SOURCES <HIP sources requiring RDC>
+##                            HEADERS    <associated headers>
+##                            DEPENDS_ON <dependency list>
+##                            INCLUDES   <include directories>
+##                            DEFINES    <compile definitions>
+##                            OBJECT     <TRUE if the base is an OBJECT library>
+##                            EARLY_RDC  <TRUE if this archive is an erdc.sh input>
+##                            OUT_TARGET <variable receiving the archive target>)
+##
+## When EARLY_RDC is TRUE, the archive also inherits the base target's interface
+## include directories and compile definitions for its own compilation.
+##------------------------------------------------------------------------------
+function(blt_create_hip_rdc_archive)
+    set(options)
+    set(singleValueArgs NAME OBJECT EARLY_RDC OUT_TARGET)
+    set(multiValueArgs RDC_SOURCES HEADERS DEPENDS_ON INCLUDES DEFINES)
+    cmake_parse_arguments(rdc "${options}" "${singleValueArgs}" "${multiValueArgs}" ${ARGN})
+
+    set(_rdc_target "${rdc_NAME}${BLT_EARLY_RDC_SUFFIX}_rdc")
+    add_library(${_rdc_target} STATIC ${rdc_RDC_SOURCES} ${rdc_HEADERS})
+    blt_setup_target(NAME ${_rdc_target}
+                     DEPENDS_ON ${rdc_DEPENDS_ON}
+                     OBJECT ${rdc_OBJECT})
+    blt_setup_hip_target(NAME ${_rdc_target}
+                         SOURCES ${rdc_RDC_SOURCES}
+                         DEPENDS_ON ${rdc_DEPENDS_ON})
+    target_compile_options(${_rdc_target} PRIVATE $<$<COMPILE_LANGUAGE:HIP>:-fgpu-rdc>)
+
+    if(rdc_INCLUDES)
+        target_include_directories(${_rdc_target} PUBLIC ${rdc_INCLUDES})
+    endif()
+    if(rdc_EARLY_RDC)
+        # Include usage requirements added to the base target after this call.
+        target_include_directories(${_rdc_target} PRIVATE
+            $<TARGET_PROPERTY:${rdc_NAME},INTERFACE_INCLUDE_DIRECTORIES>)
+        target_compile_definitions(${_rdc_target} PRIVATE
+            $<TARGET_PROPERTY:${rdc_NAME},INTERFACE_COMPILE_DEFINITIONS>)
+    elseif(rdc_DEFINES)
+        target_compile_definitions(${_rdc_target} PUBLIC ${rdc_DEFINES})
+    endif()
+
+    set(${rdc_OUT_TARGET} ${_rdc_target} PARENT_SCOPE)
+endfunction(blt_create_hip_rdc_archive)
+
+
+##------------------------------------------------------------------------------
+## blt_setup_hip_early_rdc_target(NAME        <base target name>
+##                                RDC_TARGET  <existing RDC archive target>
+##                                DEPENDS_ON  <dependency list for HIP build>
+##                                INTERFACE   <TRUE if NAME is an INTERFACE library>
+##                                EXTRA_ARCHIVES <extra archives added to the erdc.sh command line>)
+##
+##   - Runs erdc.sh on RDC_TARGET and any extra input archives to produce one object.
+##   - <NAME><SUFFIX>_erdc is a static library containing the "uber" object,
+##     with LINKER_LANGUAGE set to CXX. NAME links it with INTERFACE scope when
+##     NAME is an INTERFACE library, and PUBLIC scope otherwise.
+##
+## The table below describes the input archive and the archive created here:
+##
+##          |   libfoo_rdc.a   libfoo_erdc.a
+##   -------|-------------------------------
+##     X86  |   Machine code   Machine code
+##   AMDGPU | LLVM IR bitcode  Machine code
+##
+## where we have assumed that hip is being used to generate code for the X86 and
+## AMDGPU architectures. The presence/absence of LLVM IR bitcode in the archives
+## can be verified by running llvm-objdump -h to list the ELF section headers:
+##
+## $ llvm-objdump -h libfoo_rdc.a | grep __CLANG_OFFLOAD_BUNDLE__ | wc -l
+## 800
+## $ llvm-objdump -h libfoo_erdc.a | grep __CLANG_OFFLOAD_BUNDLE__ | wc -l
+## 0
+##
+## The object files in the libfoo_rdc.a archive have __CLANG_OFFLOAD_BUNDLE__
+## sections with LLVM IR bitcode, and the object files in libfoo_erdc.a do not.
+## In this case, libfoo_rdc.a had 800 __CLANG_OFFLOAD_BUNDLE__ sections, but
+## this number might be more or less than 800 (it depends on the number of
+## object files in the archive that were compiled with -fgpu-rdc).
+##
+## For more details, see https://github.com/llvm/llvm-project/issues/77018.
+##
+## EXAMPLES:
+##
+## blt_setup_hip_early_rdc_target(NAME foo
+##                                RDC_TARGET ${foo_rdc_target})
+##                                
+## blt_setup_hip_early_rdc_target(NAME bar
+##                                RDC_TARGET ${bar_rdc_target}
+##                                EXTRA_ARCHIVES ${BAZ_DIR}/lib/libbaz.a)
+##------------------------------------------------------------------------------
+macro(blt_setup_hip_early_rdc_target)
+
+    set(options)
+    set(singleValueArgs NAME RDC_TARGET INTERFACE)
+    set(multiValueArgs DEPENDS_ON EXTRA_ARCHIVES)
+
+    cmake_parse_arguments(arg "${options}" "${singleValueArgs}" "${multiValueArgs}" ${ARGN})
+
+    if(NOT DEFINED arg_NAME)
+        message(FATAL_ERROR "blt_setup_hip_early_rdc_target requires NAME")
+    endif()
+
+    message(STATUS "[BLT] Configuring HIP early RDC for '${arg_NAME}' with suffix '${BLT_EARLY_RDC_SUFFIX}'")
+
+    # Determine ROCm Arch flags
+    # ARCH_FLAGS from CMAKE_HIP_ARCHITECTURES
+    if(DEFINED BLT_HIP_ARCH_FLAGS)
+        set(_erdc_arch_flags "${BLT_HIP_ARCH_FLAGS}")
+    elseif(DEFINED CMAKE_HIP_ARCHITECTURES)
+        set(_erdc_arch_flags "")
+        foreach(_t ${CMAKE_HIP_ARCHITECTURES})
+            if (_erdc_arch_flags)
+                set(_erdc_arch_flags "${_erdc_arch_flags} --offload-arch=${_t}")
+            else()
+                set(_erdc_arch_flags "--offload-arch=${_t}")
+            endif()
+        endforeach()
+    else()
+        set(_erdc_arch_flags "")
+    endif()
+    message(STATUS "[BLT] HIP arch flags='${_erdc_arch_flags}'")
+
+    # Paths
+    set(_erdc_build_dir "${CMAKE_CURRENT_BINARY_DIR}/${arg_NAME}_erdc")
+    file(MAKE_DIRECTORY "${_erdc_build_dir}")
+
+    set(_erdc_input "$<TARGET_FILE:${arg_RDC_TARGET}>")
+
+    # Add extra input archives to erdc.sh from DEPENDS_ON.
+    # If a dependency exposes an "*${BLT_EARLY_RDC_SUFFIX}_rdc" target in its link interface, include it.
+    set(_erdc_extra_input_targets)
+    foreach(_dep ${arg_DEPENDS_ON})
+        if(TARGET ${_dep})
+            get_target_property(_dep_iface_libs ${_dep} INTERFACE_LINK_LIBRARIES)
+            if(_dep_iface_libs)
+                foreach(_iface ${_dep_iface_libs})
+                    if(TARGET ${_iface} AND "${_iface}" MATCHES "${BLT_EARLY_RDC_SUFFIX}_rdc$")
+                        list(APPEND _erdc_extra_input_targets ${_iface})
+                    endif()
+                endforeach()
+            endif()
+        endif()
+    endforeach()
+
+    if(_erdc_extra_input_targets)
+        list(REMOVE_DUPLICATES _erdc_extra_input_targets)
+        list(REMOVE_ITEM _erdc_extra_input_targets ${arg_NAME} ${arg_RDC_TARGET})
+    endif()
+
+    set(_erdc_extra_inputs ${arg_EXTRA_ARCHIVES})
+    foreach(_tgt ${_erdc_extra_input_targets})
+        list(APPEND _erdc_extra_inputs "$<TARGET_FILE:${_tgt}>")
+    endforeach()
+
+    # erdc.sh combines the RDC input and any extra archives into the object
+    # used to build <NAME><SUFFIX>_erdc.
+    set(_erdc_output_obj "${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc.o")
+    file(RELATIVE_PATH _erdc_rel_binary_dir "${CMAKE_BINARY_DIR}" "${_erdc_build_dir}")
+
+    message(STATUS "[BLT] Early RDC build dir='${_erdc_build_dir}' input='${_erdc_input}' output='${_erdc_output_obj}'")
+    message(STATUS "[BLT] Early RDC ROCm path='${ROCM_PATH}' arch flags='${_erdc_arch_flags}'")
+
+    add_custom_command(
+        COMMAND ${CMAKE_COMMAND} -E env
+            ROCM_PATH=${ROCM_PATH} ARCH_FLAGS="${_erdc_arch_flags}"
+            ${BLT_ROOT_DIR}/scripts/erdc.sh ${_erdc_input} ${_erdc_extra_inputs}
+            -t ${_erdc_build_dir}/tmp --keep-temp -o ${_erdc_build_dir}/${_erdc_output_obj}
+        OUTPUT ${_erdc_build_dir}/${_erdc_output_obj}
+        DEPENDS ${arg_RDC_TARGET} ${_erdc_input} ${_erdc_extra_input_targets}
+        WORKING_DIRECTORY ${_erdc_build_dir}
+        COMMENT "Generating HIP early RDC object ${_erdc_rel_binary_dir}/${_erdc_output_obj}"
+    )
+    
+    # Create a static library target containing the generated early RDC object file
+    add_library(${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc STATIC ${_erdc_build_dir}/${_erdc_output_obj})
+
+    # add C++ as the linker language for <NAME><SUFFIX>_erdc, HIP linking has already happened
+    set_target_properties(${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc PROPERTIES LINKER_LANGUAGE CXX)
+    
+
+    # Link the generated archive to the base target. The object emitted by
+    # erdc.sh contains machine code for the host and device.
+    if(${arg_INTERFACE})
+        target_link_libraries(${arg_NAME} INTERFACE ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc)
+    else()
+        target_link_libraries(${arg_NAME} PUBLIC ${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc)
+    endif()
+
+endmacro(blt_setup_hip_early_rdc_target)
+
+
 ##-----------------------------------------------------------------------------
 ## blt_make_file_ext_regex( EXTENSIONS   [ext1 [ext2 ...]]
 ##                          OUTPUT_REGEX <regex variable name>)
