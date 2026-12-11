@@ -325,17 +325,6 @@ macro(blt_add_library)
         target_include_directories(${arg_NAME} PRIVATE ${CMAKE_Fortran_MODULE_DIRECTORY})
     endif()
 
-    set(_blt_object FALSE)
-    set(_arg_object ${arg_OBJECT})
-    if(DEFINED arg_OBJECT AND arg_OBJECT AND NOT _base_is_interface)
-        set(_blt_object TRUE)
-    endif()
-    blt_setup_target(NAME       ${arg_NAME}
-                     DEPENDS_ON ${arg_DEPENDS_ON}
-                     OBJECT     ${_blt_object})
-    set(arg_OBJECT ${_arg_object})
-    unset(_blt_object)
-
     # Create the RDC archive once, whether it will be linked directly or used
     # as input to the early RDC transformation.
     set(_blt_rdc_target)
@@ -351,6 +340,29 @@ macro(blt_add_library)
             EARLY_RDC  ${_use_early_rdc}
             OUT_TARGET _blt_rdc_target)
     endif()
+
+    # Transform the existing RDC archive if requested.
+    if( BLT_ENABLE_HIP AND _use_early_rdc )
+        blt_setup_hip_early_rdc_target(
+            NAME        ${arg_NAME}
+            RDC_TARGET  ${_blt_rdc_target}
+            DEPENDS_ON  ${arg_DEPENDS_ON}
+            INTERFACE   ${_base_is_interface})
+    endif()
+
+    # Finish setting up base target
+    # This is after _erdc/_rdc target creation to avoid linker ordering issues
+    set(_blt_object FALSE)
+    set(_arg_object ${arg_OBJECT})
+    if(DEFINED arg_OBJECT AND arg_OBJECT AND NOT _base_is_interface)
+        set(_blt_object TRUE)
+    endif()
+    blt_setup_target(NAME       ${arg_NAME}
+                     DEPENDS_ON ${arg_DEPENDS_ON}
+                     OBJECT     ${_blt_object})
+    set(arg_OBJECT ${_arg_object})
+    unset(_blt_object)
+
     if(_blt_rdc_target AND NOT _use_early_rdc)
         if(_base_is_interface)
             target_link_libraries(${arg_NAME} INTERFACE ${_blt_rdc_target})
@@ -378,11 +390,27 @@ macro(blt_add_library)
     if ( arg_OUTPUT_DIR )
         set_target_properties(${arg_NAME} PROPERTIES
             LIBRARY_OUTPUT_DIRECTORY ${arg_OUTPUT_DIR} )
+        if(_blt_rdc_target)
+            set_target_properties(${_blt_rdc_target} PROPERTIES
+                ARCHIVE_OUTPUT_DIRECTORY "${arg_OUTPUT_DIR}")
+        endif()
+        if(BLT_ENABLE_HIP AND _use_early_rdc)
+            set_target_properties(${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc PROPERTIES
+                ARCHIVE_OUTPUT_DIRECTORY "${arg_OUTPUT_DIR}")
+        endif()
     endif()
 
     if ( arg_OUTPUT_NAME )
         set_target_properties(${arg_NAME} PROPERTIES
             OUTPUT_NAME ${arg_OUTPUT_NAME} )
+        if(_blt_rdc_target)
+            set_target_properties(${_blt_rdc_target} PROPERTIES
+                OUTPUT_NAME "${arg_OUTPUT_NAME}${BLT_EARLY_RDC_SUFFIX}_rdc")
+        endif()
+        if(BLT_ENABLE_HIP AND _use_early_rdc)
+            set_target_properties(${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc PROPERTIES
+                OUTPUT_NAME "${arg_OUTPUT_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc")
+        endif()
     endif()
 
     if ( arg_CLEAR_PREFIX )
@@ -399,37 +427,6 @@ macro(blt_add_library)
         # Don't clean header-only libraries because you would have to handle
         # the white-list of properties that are allowed
         blt_clean_target(TARGET ${arg_NAME})
-    endif()
-
-    # Transform the existing RDC archive if requested.
-    if( BLT_ENABLE_HIP AND _use_early_rdc )
-        blt_setup_hip_early_rdc_target(
-            NAME        ${arg_NAME}
-            RDC_TARGET  ${_blt_rdc_target}
-            DEPENDS_ON  ${arg_DEPENDS_ON}
-            INTERFACE   ${_base_is_interface})
-    endif()
-
-    if ( arg_OUTPUT_DIR )
-        if(_blt_rdc_target)
-            set_target_properties(${_blt_rdc_target} PROPERTIES
-                ARCHIVE_OUTPUT_DIRECTORY "${arg_OUTPUT_DIR}")
-        endif()
-        if(BLT_ENABLE_HIP AND _use_early_rdc)
-            set_target_properties(${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc PROPERTIES
-                ARCHIVE_OUTPUT_DIRECTORY "${arg_OUTPUT_DIR}")
-        endif()
-    endif()
-
-    if ( arg_OUTPUT_NAME )
-        if(_blt_rdc_target)
-            set_target_properties(${_blt_rdc_target} PROPERTIES
-                OUTPUT_NAME "${arg_OUTPUT_NAME}${BLT_EARLY_RDC_SUFFIX}_rdc")
-        endif()
-        if(BLT_ENABLE_HIP AND _use_early_rdc)
-            set_target_properties(${arg_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc PROPERTIES
-                OUTPUT_NAME "${arg_OUTPUT_NAME}${BLT_EARLY_RDC_SUFFIX}_erdc")
-        endif()
     endif()
 
     # Provide variables describing the created library targets for downstream use.
