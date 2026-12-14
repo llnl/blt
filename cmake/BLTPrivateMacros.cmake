@@ -558,7 +558,7 @@ macro(blt_setup_hip_early_rdc_target)
 
     add_custom_command(
         COMMAND ${CMAKE_COMMAND} -E env
-            ROCM_PATH=${ROCM_PATH} ARCH_FLAGS="${_erdc_arch_flags}"
+            ROCM_PATH=${ROCM_PATH} "ARCH_FLAGS=${_erdc_arch_flags}"
             ${BLT_ROOT_DIR}/scripts/erdc.sh ${_erdc_input} ${_erdc_extra_inputs}
             -t ${_erdc_build_dir}/tmp --keep-temp -o ${_erdc_build_dir}/${_erdc_output_obj}
         OUTPUT ${_erdc_build_dir}/${_erdc_output_obj}
