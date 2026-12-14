@@ -421,6 +421,7 @@ function(blt_create_hip_rdc_archive)
                          SOURCES ${rdc_RDC_SOURCES}
                          DEPENDS_ON ${rdc_DEPENDS_ON})
     target_compile_options(${_rdc_target} PRIVATE $<$<COMPILE_LANGUAGE:HIP>:-fgpu-rdc>)
+    target_compile_options(${_rdc_target} PUBLIC $<$<COMPILE_LANGUAGE:HIP>:-fgpu-rdc>)
 
     if(rdc_INCLUDES)
         target_include_directories(${_rdc_target} PUBLIC ${rdc_INCLUDES})
