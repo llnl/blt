@@ -347,15 +347,6 @@ macro(blt_add_executable)
                      DEPENDS_ON ${arg_DEPENDS_ON} 
                      OBJECT     FALSE)
 
-    # Override the linker language with INTERFACE_BLT_LINKER_LANGUAGE_OVERRIDE, if applicable
-    # Will have just been populated by blt_setup_target
-    get_target_property(_blt_link_lang ${arg_NAME} INTERFACE_BLT_LINKER_LANGUAGE_OVERRIDE)
-    if(_blt_link_lang)
-        # This is the final link (b/c executable), so override the actual LINKER_LANGUAGE
-        # BLT currently uses this to override for HIP and CUDA linkers
-        set_target_properties(${arg_NAME} PROPERTIES LINKER_LANGUAGE ${_blt_link_lang})
-    endif()
-
     if ( arg_INCLUDES )
         target_include_directories(${arg_NAME} PUBLIC ${arg_INCLUDES})
     endif()

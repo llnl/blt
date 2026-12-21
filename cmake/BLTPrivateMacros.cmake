@@ -229,39 +229,6 @@ macro(blt_setup_target)
                                       FLAGS ${_BLT_${uppercase_dependency}_LINK_FLAGS} )
         endif()
 
-        if(TARGET ${dependency})
-            # If it's an interface library CMake doesn't even allow us to query the property
-            get_target_property(_dep_type ${dependency} TYPE)
-            if(NOT "${_dep_type}" STREQUAL "INTERFACE_LIBRARY")
-                # Propagate the overridden linker language, if applicable
-                get_target_property(_blt_link_lang ${dependency} INTERFACE_BLT_LINKER_LANGUAGE_OVERRIDE)
-                # TODO: Do we need to worry about overwriting?  Should only ever be HIP or CUDA
-                if(_blt_link_lang)
-                    set_target_properties(${arg_NAME} PROPERTIES INTERFACE_BLT_LINKER_LANGUAGE_OVERRIDE ${_blt_link_lang})
-                endif()
-            endif()
-
-            # Check if a separate device link is needed
-            if(ENABLE_CUDA AND "${_dep_type}" STREQUAL "OBJECT_LIBRARY")
-                get_target_property(_device_link ${dependency} CUDA_RESOLVE_DEVICE_SYMBOLS)
-                if(_device_link AND CUDA_LINK_WITH_NVCC)
-                    set(_dlink_obj "${dependency}_device_link${CMAKE_CUDA_OUTPUT_EXTENSION}")
-                    # Make sure a target wasn't already added
-                    get_source_file_property(_generated ${_dlink_obj} GENERATED)
-                    if(NOT _generated)
-                        # Convert string to list as it will be expanded
-                        string(REPLACE " " ";" _cuda_flags ${CMAKE_CUDA_FLAGS})
-                        add_custom_command(
-                            OUTPUT ${_dlink_obj}
-                            COMMAND ${CMAKE_CUDA_COMPILER} --device-link ${_cuda_flags} $<TARGET_OBJECTS:${dependency}> -o ${_dlink_obj}
-                            DEPENDS $<TARGET_OBJECTS:${dependency}>
-                            COMMAND_EXPAND_LISTS
-                        )
-                    endif()
-                    target_sources(${arg_NAME} PRIVATE ${_dlink_obj})
-                endif()
-            endif()
-        endif()
     endforeach()
 
 endmacro(blt_setup_target)
@@ -292,29 +259,12 @@ macro(blt_setup_cuda_target)
         message( FATAL_ERROR "Must provide SOURCES to the 'blt_setup_cuda_target' macro")
     endif()
 
-    # Determine if cuda or cuda_runtime are in DEPENDS_ON
     list(FIND arg_DEPENDS_ON "cuda" _cuda_index)
     list(FIND arg_DEPENDS_ON "blt::cuda" _cuda_index2)
     set(_depends_on_cuda FALSE)
     if(${_cuda_index} GREATER -1 OR ${_cuda_index2} GREATER -1)
         set(_depends_on_cuda TRUE)
     endif()
-    list(FIND arg_DEPENDS_ON "cuda_runtime" _cuda_runtime_index)
-    list(FIND arg_DEPENDS_ON "blt::cuda_runtime" _cuda_runtime_index2)
-    set(_depends_on_cuda_runtime FALSE)
-    if(${_cuda_runtime_index} GREATER -1 OR ${_cuda_runtime_index2} GREATER -1)
-        set(_depends_on_cuda_runtime TRUE)
-    endif()
-
-    if (${_depends_on_cuda_runtime} OR ${_depends_on_cuda})
-        if (CUDA_LINK_WITH_NVCC)
-            set_target_properties( ${arg_NAME} PROPERTIES LINKER_LANGUAGE CUDA)
-            # This will be propagated up to executable targets that depend on this
-            # library, which will need the HIP linker
-            set_target_properties( ${arg_NAME} PROPERTIES INTERFACE_BLT_LINKER_LANGUAGE_OVERRIDE CUDA)
-        endif()
-    endif()
-
     if (${_depends_on_cuda})
         # if cuda is in depends_on, flag each file's language as CUDA
         # instead of leaving it up to CMake to decide
@@ -325,24 +275,11 @@ macro(blt_setup_cuda_target)
                                           C_LIST       _cuda_sources
                                           Fortran_LIST _non_cuda_sources)
 
-        set_source_files_properties( ${_cuda_sources} PROPERTIES
-                                     LANGUAGE CUDA)
-
-        if (DEFINED arg_LIBRARY_TYPE)
-            if (${arg_LIBRARY_TYPE} STREQUAL "static")
-                set_target_properties( ${arg_NAME} PROPERTIES
-                                       CMAKE_CUDA_CREATE_STATIC_LIBRARY ON)
-            else()
-                set_target_properties( ${arg_NAME} PROPERTIES
-                                       CMAKE_CUDA_CREATE_STATIC_LIBRARY OFF)
-            endif()
+        if (_cuda_sources)
+            set_source_files_properties( ${_cuda_sources} PROPERTIES
+                                         LANGUAGE CUDA)
         endif()
 
-        # Replicate the behavior of CMAKE_CUDA_RESOLVE_DEVICE_SYMBOLS
-        if(${CMAKE_VERSION} VERSION_LESS "3.16.0" AND CMAKE_CUDA_RESOLVE_DEVICE_SYMBOLS)
-            set_target_properties( ${arg_NAME} PROPERTIES
-                                   CUDA_RESOLVE_DEVICE_SYMBOLS ON)
-        endif()
     endif()
 endmacro(blt_setup_cuda_target)
 
