@@ -21,6 +21,8 @@ The project release numbers follow [Semantic Versioning](http://semver.org/spec/
 
 ### Fixed
 - Fixed MPI Fortran compile options being incorrectly applied to C/C++ sources.
+- BLT no longer overrides a user's `CMAKE_POSITION_INDEPENDENT_CODE`, or (with CMake 3.17+)
+  a user's `CMAKE_EXPORT_COMPILE_COMMANDS`; both still default to `ON`.
 - Use `INTERFACE` scope for imported targets in `blt_patch_target` and `blt_determine_scope`.
 - Removed FATAL_ERROR checking if `CMAKE_CUDA_HOST_COMPILER` was not set but CUDA language was already enabled.
 
