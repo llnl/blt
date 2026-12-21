@@ -37,7 +37,7 @@ Most of the tutorial focuses on the BLT features used to create the complete
 ``calc_pi`` project.
 
 
-The tutorial requires a C++ compiler and CMake, we recommend using CMake 3.8.0 or newer.
+The tutorial requires a C++ compiler and CMake, we recommend using CMake 3.15.0 or newer.
 Parts of the tutorial also require MPI, CUDA, Sphinx, and Doxygen.
 
 We provide instructions to build and run these projects on several

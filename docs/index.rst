@@ -13,7 +13,7 @@ BLT was released by Lawrence Livermore National Laboratory (LLNL) under a BSD-st
 It is developed on GitHub under `LLNL's GitHub organization <https://github.com/LLNL/blt>`_.
 
 .. note::
-  BLT officially supports CMake 3.8 and above.  However we only print a warning if you
+  BLT officially supports CMake 3.15 and above.  However we only print a warning if you
   are below this version.  Some features in earlier versions may or may not work. Use at your own risk.
 
 
