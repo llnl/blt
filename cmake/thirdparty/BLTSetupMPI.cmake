@@ -113,16 +113,6 @@ if (BLT_ENABLE_FIND_MPI)
     string(REPLACE " -L"       ";-L"        _mpi_link_flags "${_mpi_link_flags}")
     string(REPLACE " -pthread" ";-pthread"  _mpi_link_flags "${_mpi_link_flags}")
 
-    # Fixes for linking with NVCC
-    if (CUDA_LINK_WITH_NVCC)
-        # Convert rpath flag if linking with CUDA
-        string(REPLACE "-Wl,-rpath," "-Xlinker -rpath -Xlinker "
-                       _mpi_link_flags "${_mpi_link_flags}")
-        # -pthread just doesn't work with nvcc
-        string(REPLACE "-pthread" " "
-                       _mpi_link_flags "${_mpi_link_flags}")
-    endif()
-
     #-------------------
     # Libraries
     #-------------------

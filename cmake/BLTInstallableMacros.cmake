@@ -229,11 +229,6 @@ macro(blt_add_target_link_flags)
          "${options}" "${singleValuedArgs}" "${multiValuedArgs}" ${ARGN} )
 
     set(_flags ${arg_FLAGS})
-    # Convert rpath flag if linking with CUDA
-    if (CUDA_LINK_WITH_NVCC)
-        string(REPLACE "-Wl,-rpath," "-Xlinker -rpath -Xlinker "
-                       _flags "${_flags}")
-    endif()
 
     # Only add the flag if it is not empty
     if(NOT "${arg_FLAGS}" STREQUAL "")

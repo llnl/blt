@@ -28,6 +28,11 @@ The project release numbers follow [Semantic Versioning](http://semver.org/spec/
 - Remove ENABLE_CLANG_CUDA and BLT_CLANG_CUDA_ARCH
 - Remove legacy CUDA link-rule overrides that were needed for `FindCUDA`, including custom `CMAKE_CUDA_LINK_EXECUTABLE/`device-link rules and CUDA rpath flag overrides.
 - Remove several legacy CUDA variables: `CUDA_LINK_WITH_NVCC` and `CMAKE_CUDA_LINK_FLAGS`
+- Remove code that only ran with the removed `CUDA_LINK_WITH_NVCC`: the CUDA/HIP linker language
+  override, the custom nvcc device-link step for object libraries, and the nvcc rewriting of
+  rpath and `-pthread` link flags. Also remove the unused `CMAKE_CUDA_CREATE_STATIC_LIBRARY`
+  property, the `CUDA_RESOLVE_DEVICE_SYMBOLS` workaround for CMake < 3.16 (CUDA requires 3.18),
+  and an unused HIP `--rocm-path` flag variable.
 
 ## [Version 0.7.2] - Release date 2026-05-01
 
