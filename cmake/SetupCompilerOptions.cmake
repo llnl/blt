@@ -122,7 +122,9 @@ message(STATUS "Adding optional BLT definitions and compiler flags")
 ####################################################
 # create relocatable static libs by default
 ####################################################
-set(CMAKE_POSITION_INDEPENDENT_CODE TRUE)
+if(NOT DEFINED CMAKE_POSITION_INDEPENDENT_CODE)
+    set(CMAKE_POSITION_INDEPENDENT_CODE TRUE)
+endif()
 
 ##############################################
 # Support extra definitions for all targets

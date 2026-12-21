@@ -111,7 +111,11 @@ if (NOT BLT_LOADED)
     ################################
     # Enable cmake compilation database feature
     ################################
-    set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+    # CMake 3.17+ pre-creates an empty cache entry, so empty means "not set by the
+    # user". Older CMake pre-creates OFF, which is indistinguishable from a user's OFF.
+    if(CMAKE_VERSION VERSION_LESS "3.17.0" OR "${CMAKE_EXPORT_COMPILE_COMMANDS}" STREQUAL "")
+        set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+    endif()
 
     ################################
     # Macros
