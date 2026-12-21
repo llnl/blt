@@ -23,6 +23,9 @@ The project release numbers follow [Semantic Versioning](http://semver.org/spec/
 - Fixed MPI Fortran compile options being incorrectly applied to C/C++ sources.
 - Use `INTERFACE` scope for imported targets in `blt_patch_target` and `blt_determine_scope`.
 - Removed FATAL_ERROR checking if `CMAKE_CUDA_HOST_COMPILER` was not set but CUDA language was already enabled.
+- `blt::cuda_runtime` now adds the CUDA library directory with `target_link_directories` and
+  its rpath with `LINKER:-rpath` (skipped on Windows), so CMake spells them for whichever tool
+  does the final link instead of always passing `-L` and `-Xlinker -rpath -Xlinker`.
 
 ### Removed
 - Remove ENABLE_CLANG_CUDA and BLT_CLANG_CUDA_ARCH
